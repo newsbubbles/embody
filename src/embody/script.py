@@ -14,6 +14,8 @@ underscore are never reachable.
 from __future__ import annotations
 
 import ast
+import copy
+import threading
 from typing import Any, Callable
 
 
@@ -111,6 +113,15 @@ BUILTINS: dict[str, Callable] = {
 _TYPE_NAMES = {"int": int, "float": float, "str": str, "list": list, "dict": dict, "bool": bool}
 
 
+# Sources that passed the check, with what the check found: the verdict is the source's alone (and this engine's,
+# which cannot change inside a process), so a world built again, a script defined then run, or the same until
+# asked twice is checked once. Nothing walks or edits a checked tree; the constants are copied per Script, since a
+# script may change a list it keeps. A source that fails is checked again every time, so its refusal is never stale.
+_CHECKED: dict[str, tuple[ast.Module, dict[str, ast.FunctionDef], dict[str, Any]]] = {}
+_CHECKED_MAX = 4096  # oldest first out: a server that reads many one-off until expressions stays bounded
+_CHECKED_LOCK = threading.Lock()
+
+
 class Script:
     """A parsed, validated script. Call its top-level functions with `call`."""
     limits: "dict | None" = None  # a limited grant's reach, from its first line (world.limits_of)
@@ -118,6 +129,11 @@ class Script:
     def __init__(self, source: str, name: str = "<script>"):
         self.name = name
         self.source = source
+        hit = _CHECKED.get(source)
+        if hit is not None:
+            self.tree, self.functions, constants = hit
+            self.constants = copy.deepcopy(constants)
+            return
         try:
             self.tree = ast.parse(source, filename=name, mode="exec")
         except SyntaxError as e:
@@ -125,6 +141,10 @@ class Script:
         self.functions: dict[str, ast.FunctionDef] = {}
         self.constants: dict[str, Any] = {}
         self._validate()
+        with _CHECKED_LOCK:
+            while len(_CHECKED) >= _CHECKED_MAX:
+                _CHECKED.pop(next(iter(_CHECKED)))
+            _CHECKED[source] = (self.tree, self.functions, copy.deepcopy(self.constants))
 
     # ---- validation -----------------------------------------------------
 

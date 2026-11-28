@@ -32,7 +32,7 @@ worlds/<id>/
   changes.jsonl   live authoring, one op per line, replayed by a fresh build
   saves/*.json    save(name) writes here; commit the ones worth keeping
   notes/          playtest notes, the handoff to the next author round
-  tests/          pytest finds them
+  tests/          pytest finds them (embody.testing.built builds the world once a run, a copy per test)
 packs/<name>/
   pack.py         PACK = {"name", "description"}; an optional define(s) for shared schemas
   scripts/*.py    verbs and rules a world takes with "requires": ["<name>"]
@@ -43,6 +43,8 @@ packs/<name>/
 Scripts share code with `use("name")` on a line of its own: the file `scripts/_name.py` (or `name.py`) is pasted in its place when the world loads. Files that start with `_` are includes, never scripts of their own. `packs/d20/scripts/_common.py` carries the dice helpers its verbs share.
 
 Live authoring lands in the folder too. `create_world(name, id=...)` makes `worlds/<id>/` with a build.py skeleton and starts a git repository there (unless the folder already sits inside one). `define_script` writes `scripts/<id>.py`; `define_schema`, `spawn`, `patch`, `connect`, `set_rule`, `schedule` and the other author ops append to `changes.jsonl` with the arguments as you gave them. Name things, then: `spawn("thing", "Pell's Mill", "Hat")` replays on a fresh build, an entity id would not. When the world settles, move what changes.jsonl holds into `populate` or `upgrade` and start the file over.
+
+A world's tests that each build the world spend most of their time building it. `from embody.testing import built`, then `eng, gm = built(<world folder>, <workspace>)` in place of `Engine(workspace=...)`, `session("gm", capabilities=[AUTHOR])` and `load_world(gm, <world>)`: the world is built once a test run, and each call gets an engine on its own copy of that build, the same rows a fresh build writes (the engine's own tests play a copy and a fresh build through the same hours and compare every row). It builds again when the world's folder, the packs, the engine or the environment changes. A test that reads what the build itself did, or the wall clock at build time, keeps calling load_world.
 
 `save(name)` writes the whole world (entities, events, scripts, schemas, timers) to `saves/<name>.json`; `restore(path, id=...)` brings it back under its own id or a new one. A fork, or a game restored under a new id, has no folder of its own: it runs its source's code, so it saves into the source's folder as `saves/<id>-<time>.json`. Saves are the archive of a game; the database is only where the live ones run. Versions, forks and backups of the code are git's job: commit the folder, branch it, tag it. The engine's `fork_world` is for a fresh game on the same state, not for versions.
 

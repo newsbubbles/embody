@@ -126,3 +126,24 @@ def main(t):
     return [t.get('hello', 'none'), t.get('nope', 'none'), t.get, len(t.keys()), t.height]
 """
     assert run(src, "main", {"get": "a word", "hello": "hi", "height": 3}) == ["hi", "none", "a word", 3, 3]
+
+
+def test_a_source_is_checked_once_and_each_script_keeps_its_own_constants(monkeypatch):
+    import embody.script as S
+    checks = []
+    real = S.Script._validate
+    monkeypatch.setattr(S.Script, "_validate", lambda self: (checks.append(self.name), real(self))[1])
+    src = "ITEMS = [1]\ndef main():\n    ITEMS.append(2)\n    return len(ITEMS)\n"
+    a, b = Script(src, name="a"), Script(src, name="b")
+    assert checks == ["a"] and (a.name, b.name) == ("a", "b")
+    assert a.call("main") == 2 and b.call("main") == 2  # a list one script changes is never another's
+    assert Script(src).call("main") == 2
+    b.limits = {"under": "x"}
+    assert a.limits is None
+
+
+def test_a_source_that_fails_the_check_is_refused_every_time():
+    for _ in range(2):
+        with pytest.raises(ScriptError) as e:
+            Script("import os\n")
+        assert "not allowed" in e.value.reason

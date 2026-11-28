@@ -1333,5 +1333,15 @@
     "kind": "contract",
     "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
     "sample": "actor, kind, path, payload, seq, t, target"
+  },
+  "src/embody/testing.py:b8450c7d65": {
+    "kind": "contract",
+    "why": "the testing module's exported names (__all__)",
+    "sample": "built, forget"
+  },
+  "src/embody/testing.py:3e190b6ede": {
+    "kind": "contract",
+    "why": "the store's own column name, read to scope a table to one world",
+    "sample": "'world_id' in cols"
   }
 }
