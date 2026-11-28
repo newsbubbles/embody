@@ -64,9 +64,11 @@ Beasts and seats: a body (or its schema's default) with `verbs_only: [verbs]` ca
 
 ## The language
 
-What works: `def`, `return`, `if/elif/else`, `for`, `while`, `break`, `continue`, assignments and augmented assignments, tuples, lists, dicts, sets, comprehensions and generator expressions (`any(x > 2 for x in xs)`, evaluated whole), f-strings, `and/or/not`, comparisons, arithmetic, slicing, calling other functions defined in the same script, top-level constants (literals only).
+What works: `def`, `return`, `if/elif/else`, `for`, `while`, `break`, `continue`, assignments and augmented assignments, tuples, lists, dicts, sets, comprehensions and generator expressions (`any(x > 2 for x in xs)`, evaluated whole), f-strings, `and/or/not`, comparisons, arithmetic, bit operations, slicing, calling other functions defined in the same script, top-level constants (literals only).
 
-Builtins: `len min max abs int float str bool list dict tuple set sorted range round sum any all enumerate zip reversed isinstance`.
+Builtins: `len min max abs int float str bool list dict tuple set sorted range round sum any all enumerate zip reversed isinstance ord chr sha256`.
+
+Bits and hashes, for a puzzle that is real cryptography: `& | ^ ~ << >>` on whole numbers (`& | ^` on two sets too), `ord(c)` and `chr(n)`, and `sha256(text)`, the SHA-256 of the text's UTF-8 bytes as 64 hex digits. All of them give the same answer on every server, every time. A shift may grow a number to 4,096 bits at most, so mask as you go (`(x << 7) & 0xFFFFFFFF` keeps a 32-bit word). `int(h, 16)` reads a digest back as a number and `f"{n:08x}"` writes one as hex. A cipher is world code: the engine gives the means, the world writes the cipher.
 
 Methods: the usual ones on `str`, `list`, `dict`, `tuple`, `set` (`lower`, `split`, `join`, `append`, `get`, `items`...). A dict also reads its keys as attributes (`state.height`); a call is always the method, so `table.get(k)` works even when the table has a key named `get` (a table whose keys came from players).
 

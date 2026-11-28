@@ -147,3 +147,39 @@ def test_a_source_that_fails_the_check_is_refused_every_time():
         with pytest.raises(ScriptError) as e:
             Script("import os\n")
         assert "not allowed" in e.value.reason
+
+
+def test_a_puzzle_can_be_real_cryptography_with_ord_chr_bits_and_sha256():
+    import hashlib
+
+    src = """
+def vigenere(text, key):
+    out = []
+    for i, c in enumerate(text):
+        out.append(chr((ord(c) - 97 + ord(key[i % len(key)]) - 97) % 26 + 97))
+    return "".join(out)
+
+def rotl32(x, n):
+    return ((x << n) | (x >> (32 - n))) & 0xFFFFFFFF
+
+def main():
+    return [vigenere("attack", "lemon"), rotl32(0x80000001, 1), 0b1100 ^ 0b1010, ~5, {1, 2} | {3},
+            sha256("cord"), int(sha256("cord")[:8], 16) & 255, f"{255:08x}"]
+"""
+    out = run(src)
+    assert out[:5] == ["lxfopv", 3, 6, -6, {1, 2, 3}]
+    assert out[5] == hashlib.sha256(b"cord").hexdigest()
+    assert out[6] == int(out[5][:8], 16) & 255
+    assert out[7] == "000000ff"
+
+
+def test_the_new_builtins_refuse_what_would_hurt_and_say_why():
+    for body, said in [("return 1 << 5000", "4096 bits"), ("return ord('ab')", "one character"),
+                       ("return chr(-1)", "0 to 1114111"), ("return sha256(5)", "takes a string"),
+                       ("return 'a' ^ 'b'", "two whole numbers or two sets"), ("return ~'a'", "whole number"),
+                       ("return 1.5 << 2", "two whole numbers")]:
+        with pytest.raises(ScriptError) as e:
+            run(f"def main():\n    {body}\n")
+        assert said in str(e.value), body
+    x = run("def main():\n    x = 1\n    for i in range(400):\n        x = (x << 31) & 0xFFFFFFFF | 1\n    return x\n")
+    assert x < 2 ** 32

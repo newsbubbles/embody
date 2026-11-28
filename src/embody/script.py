@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import hashlib
 import threading
 from typing import Any, Callable
 
@@ -76,6 +77,7 @@ ALLOWED_NODES: frozenset[type] = frozenset(
         ast.Break, ast.Continue,
         ast.BoolOp, ast.And, ast.Or, ast.BinOp, ast.UnaryOp, ast.Not, ast.USub, ast.UAdd,
         ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
+        ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift, ast.Invert,
         ast.Compare, ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn,
         ast.Is, ast.IsNot,
         ast.Call, ast.keyword, ast.Constant, ast.Name, ast.Load, ast.Store,
@@ -103,11 +105,36 @@ def _safe_sorted(xs, key=None, reverse=False):
     return sorted(xs, key=key, reverse=reverse)
 
 
+# The most bits an int may grow to by a shift: room for any real cipher or hash word (a world's puzzle can be real
+# cryptography, Nate 2026-11-28), never a number that eats the server
+_MAX_BITS = 4096
+
+
+def _ord(c):
+    if not isinstance(c, str) or len(c) != 1:
+        raise ScriptError("ord(c) takes one character", hint="ord('a') is 97; loop over a string for each of its letters")
+    return ord(c)
+
+
+def _chr(n):
+    if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= 0x10FFFF:
+        raise ScriptError(f"chr(n) takes a whole number from 0 to 1114111, not {n!r}", hint="chr(97) is 'a'")
+    return chr(n)
+
+
+def _sha256(text):
+    """The SHA-256 of a string's UTF-8 bytes, as 64 hex digits: the same on every server, every time."""
+    if not isinstance(text, str):
+        raise ScriptError("sha256(text) takes a string", hint="sha256(str(n)) for a number; int(h, 16) reads the digest back")
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 BUILTINS: dict[str, Callable] = {
     "len": len, "min": min, "max": max, "abs": abs, "int": int, "float": float, "str": str,
     "bool": bool, "list": list, "dict": dict, "tuple": tuple, "set": set,
     "sorted": _safe_sorted, "range": range, "round": round, "sum": sum, "any": any, "all": all,
     "enumerate": enumerate, "zip": zip, "reversed": reversed, "isinstance": None,  # isinstance handled specially
+    "ord": _ord, "chr": _chr, "sha256": _sha256,
 }
 
 _TYPE_NAMES = {"int": int, "float": float, "str": str, "list": list, "dict": dict, "bool": bool}
@@ -480,6 +507,10 @@ class _Interp:
             return not v
         if isinstance(node.op, ast.USub):
             return -v
+        if isinstance(node.op, ast.Invert):
+            if isinstance(v, bool) or not isinstance(v, int):
+                raise ScriptError(f"~ takes a whole number, not {type(v).__name__}", line=node.lineno)
+            return ~v
         return +v
 
     def binop(self, op: ast.operator, a: Any, b: Any, node: ast.AST) -> Any:
@@ -504,6 +535,20 @@ class _Interp:
                 if isinstance(b, (int, float)) and abs(b) > 64:
                     raise ScriptError("exponent too large", line=getattr(node, "lineno", None))
                 return a ** b
+            if isinstance(op, (ast.BitAnd, ast.BitOr, ast.BitXor)):
+                if isinstance(a, bool) or isinstance(b, bool) or not (isinstance(a, int) and isinstance(b, int)
+                                                                       or isinstance(a, set) and isinstance(b, set)):
+                    raise ScriptError(f"&, | and ^ take two whole numbers or two sets, not {type(a).__name__} and "
+                                      f"{type(b).__name__}", line=getattr(node, "lineno", None))
+                return a & b if isinstance(op, ast.BitAnd) else a | b if isinstance(op, ast.BitOr) else a ^ b
+            if isinstance(op, (ast.LShift, ast.RShift)):
+                if isinstance(a, bool) or isinstance(b, bool) or not (isinstance(a, int) and isinstance(b, int)):
+                    raise ScriptError("<< and >> take two whole numbers", line=getattr(node, "lineno", None))
+                if isinstance(op, ast.LShift) and b > 0 and a.bit_length() + b > _MAX_BITS:
+                    raise ScriptError(f"a shift may grow a number to {_MAX_BITS} bits at most",
+                                      hint="mask as you go: (x << n) & 0xFFFFFFFF keeps a 32-bit word",
+                                      line=getattr(node, "lineno", None))
+                return a << b if isinstance(op, ast.LShift) else a >> b
         except ScriptError:
             raise
         except (TypeError, ZeroDivisionError, ValueError) as e:
