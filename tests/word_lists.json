@@ -1343,5 +1343,15 @@
     "kind": "contract",
     "why": "the store's own column name, read to scope a table to one world",
     "sample": "'world_id' in cols"
+  },
+  "src/embody/ops.py:e5193b6926": {
+    "kind": "contract",
+    "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
+    "sample": "history, history_count, perceive, wait"
+  },
+  "src/embody/ops.py:e865248047": {
+    "kind": "contract",
+    "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
+    "sample": "'under' in lim"
   }
 }

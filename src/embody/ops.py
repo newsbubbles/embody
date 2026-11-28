@@ -664,6 +664,28 @@ class Session:
         under its `under` as anyone there would (no hidden thing, no brief, memory or secret key) and writes nothing."""
         return self.role == OBSERVER_ROLE and bool(self.limits.get("under"))
 
+    def _witness(self) -> str | None:
+        """The body an observer grant with limits.as watches through: a camera, a spectator, a parent at a child's
+        seat. It reads what that body perceives as the body itself does, without the body's notes, goals, brief or
+        memory and without what is hidden from it, and writes nothing. None for any other grant."""
+        return self.limits.get("as") if self.role == OBSERVER_ROLE else None
+
+    def _watched(self) -> str:
+        """The body this grant watches through, while it is in the world."""
+        body = self._witness()
+        if self.world.get(body) is None:
+            raise Rejected(f"the body this grant watches through ({body}) is gone from the world",
+                           hint="the owner's invite(role='observer', limits={'as': <a body>}) makes one for another",
+                           code="body_gone")
+        return body
+
+    def _not_witnessed(self, ref: str | None, param: str) -> None:
+        """A watching grant names no one but its body: from_entity=, touching= are that body or nothing."""
+        if ref is not None and self._resolve(ref) != self._witness():
+            raise Rejected(f"your grant watches through {self.world.need(self._witness())['name']} alone",
+                           hint="leave it out: perceive(), history() and wait() read that body", code="not_your_body",
+                           param=param)
+
     def _reader_sees(self, eid: str) -> bool:
         """A read-only grant reads an entity under its `under` that nothing hides: neither it nor what holds it there."""
         w = self.world
@@ -681,9 +703,14 @@ class Session:
 
     def may(self, op: str) -> bool:
         """Whether this grant may call an op: what GET /op and the tool list show, by the rule _allow enforces."""
-        return allowed(self.role, op) and (not self._reader() or op in _READER_OPS)
+        return allowed(self.role, op) and (not self._reader() or op in _READER_OPS) and \
+            (not self._witness() or op in _WITNESS_OPS)
 
     def _allow(self, op: str) -> None:
+        if self._witness() and op not in _WITNESS_OPS:
+            raise Rejected(f"{op} is not open to a grant that watches through one body: it reads "
+                           f"{', '.join(sorted(_WITNESS_OPS - _ANYONE_OPS))}, as that body perceives",
+                           hint="perceive() first; wait(since=<the cursor it gave>) for what reaches the body next")
         if self._reader() and op not in _READER_OPS:
             w = self.world if self.world_id else None
             where = (w.get(self.limits["under"]) or {}).get("name") if w else None
@@ -816,7 +843,8 @@ class Session:
         that newcomer looks to others, set once here (nothing changes it later). Claims are one transaction: two
         agents racing for a seat get one winner and one refusal that lists what is still open."""
         if self.role == OBSERVER_ROLE:
-            raise Rejected("observers do not embody", hint="use(world) then perceive(from_entity=...)")
+            raise Rejected("observers do not embody", hint="use(world) then perceive()" if self._witness() is not None
+                           else "use(world) then perceive(from_entity=...)")
         world_id = world_id or world or self.world_id
         if not world_id:
             raise Rejected("no world", hint="join(world_id, entity); worlds() lists them")
@@ -1356,7 +1384,8 @@ class Session:
         it may make. expires: hours. brief: the host's word to this guest alone (their orders, their first goal); it
         rides the page and the briefing join() returns. limits (builder, narrator, author): under=<entity>, the part
         of the world it may change (an observer's limits={"under": ...}: a read-only hand on that part alone, as anyone
-        there sees it, for a game's client); types=[...], what it may spawn; scripts=<prefix>, how its scripts and schemas are
+        there sees it, for a game's client; or limits={"as": <entity>}: eyes through that one body wherever it goes, what
+        it perceives and hears, never its notes, brief or memory, for a camera or a spectator); types=[...], what it may spawn; scripts=<prefix>, how its scripts and schemas are
         named (default: from the principal). A builder needs under. slots: how many seats the world may hand this
         guest (claim_seat), over the root's `seat_slots`. vouched: the owner vouches for this hand (see vouch). parts: the
         world's own parts this seat plays (angel, demon, guide...): they pick the handbook pages it may read
@@ -1524,6 +1553,11 @@ class Session:
         """The line on an invite's page that says a limited grant's reach."""
         w = self.world
         where = w.need(lim["under"])["name"] if lim.get("under") and w.get(lim["under"]) else "the whole world"
+        if role == OBSERVER_ROLE and lim.get("as"):
+            body = (w.get(lim["as"]) or {}).get("name") or lim["as"]
+            return (f"   Your grant watches through {body}: perceive() is what {body} perceives, history() its log and "
+                    f"wait(since=<cursor>) what reaches it next, wherever it goes. Not its notes, goals, brief or "
+                    f"memory, nothing hidden from it, and no acts or writes.")
         if role == OBSERVER_ROLE:
             return (f"   Your grant reads only under {where}, as anyone standing there would see it: map, inspect, find, "
                     f"perceive(from_entity=<a place>), measure, looks, and wait(since=<cursor>) for what happens there. Nothing "
@@ -1552,16 +1586,18 @@ class Session:
                 raise Rejected("limits verbs is a list of verb names", hint="verbs=['search', 'fetch']")
             return lim, ("Its caps: " + ", ".join(f"{k} {lim.get(k, v)}" for k, v in ORACLE_LIMITS.items())
                          + (f"; approved ahead: {', '.join(lim['verbs'])}" if lim.get("verbs") else "") + ".")
-        bad = sorted(set(lim) - {"under", "types", "scripts"})
+        bad = sorted(set(lim) - {"under", "types", "scripts"} - ({"as"} if role == OBSERVER_ROLE else set()))
         if bad:
             raise Rejected(f"limits know under, types and scripts, not {bad}",
                            hint="limits={'under': 'The Market Row', 'types': ['thing'], 'scripts': 'mara_'}")
         if role == OBSERVER_ROLE:
-            # a game's read-only hand on one part of the world (Session._reader)
-            if set(lim) != {"under"}:
-                raise Rejected("an observer's limits are under=<entity> alone: the part of the world it reads",
-                               hint="limits={'under': '<a place in the world>'}")
-            lim["under"] = self._resolve(lim["under"])
+            # a game's read-only hand on one part of the world (Session._reader), or eyes through one body (_witness)
+            if set(lim) not in ({"under"}, {"as"}):
+                raise Rejected("an observer's limits are under=<entity> alone (the part of the world it reads) or "
+                               "as=<entity> alone (the body it watches through)",
+                               hint="limits={'under': '<a place in the world>'} or limits={'as': '<a body>'}")
+            key = "under" if "under" in lim else "as"
+            lim[key] = self._resolve(lim[key])
             return lim, self._limits_note(lim, role)
         if role not in (AUTHOR_ROLE, BUILDER, NARRATOR_ROLE):
             raise Rejected(f"limits narrow a role that writes (builder, narrator, author) or an observer's reading, "
@@ -2302,7 +2338,11 @@ class Session:
         w = self.world
         if self._reader():
             return self._reader_place(from_entity)
-        if from_entity is not None:
+        watching = self._witness() is not None
+        if watching:
+            self._not_witnessed(from_entity, "from_entity")
+            me, p = self._watched(), None
+        elif from_entity is not None:
             if not self._privileged():
                 raise Rejected("perceiving from another entity needs the author, narrator or observer role")
             me = self._resolve(from_entity)
@@ -2314,7 +2354,7 @@ class Session:
             p = self._principal()
         # a look through a body someone else holds is a host's read, not that body looking: it leaves the body's own
         # "since I last looked" alone (a rejoin starts from it) and shows the last `events` (a hosted world's keeper, 2026-11-23)
-        held = p is None and (w.embodied(me) or {}).get("id") not in (None, self.pid)
+        held = p is None and (watching or (w.embodied(me) or {}).get("id") not in (None, self.pid))
         if cursor is None and p is not None:
             cursor = p["cursor_seq"]
         if cursor is None and not held:
@@ -2360,6 +2400,11 @@ class Session:
                 card["from_you"] = near
         if here_id and (lms := posn.landmark_names(w, here_id)):  # the named spots here, and the verb that reaches them
             bundle["landmarks"] = {"here": lms[:12], "how": f"step(to=\"{lms[0]}\") walks you to one, without leaving"}
+        if watching:
+            # what the body perceives, not what it keeps: its goals, notes, brief and memory stay its seat's
+            bundle.pop("goals", None)
+            for k in _ALWAYS_SECRET:
+                bundle["you"]["state"].pop(k, None)
         self._rules_notice(bundle, me if p is not None else None)
         if p is not None:
             w.set_cursor(self.pid, bundle["cursor"])
@@ -2811,7 +2856,8 @@ class Session:
         return out
 
     def _privileged(self) -> bool:
-        return AUTHOR in self.capabilities or NARRATOR in self.capabilities or OBSERVER in self.capabilities
+        return (AUTHOR in self.capabilities or NARRATOR in self.capabilities or OBSERVER in self.capabilities) \
+            and not self._witness()  # a grant that watches through a body reads as that body, never as the host
 
     def _sees_seats(self) -> bool:
         """Whether this viewer may know who holds a body: the host's own hands (owner, author, narrator, observer) may;
@@ -2853,9 +2899,12 @@ class Session:
                 around = set(w.ancestors(me)) if me and w.get(me) else set()
             return eid not in around
 
+        watching = self._witness() is not None
         for e in rows:
             if e["kind"] in _INTERNAL_KINDS or (not full and e["kind"] in _HOST_KINDS):
                 continue
+            if watching and e["kind"] in _WITNESS_UNHEARD:
+                continue  # the body's own notes and goals, its edits and its seat stay the seat's
             sb = (e["payload"] or {}).get("seen_by")
             if not full and sb is not None and me not in sb:
                 continue  # a veiled body's deed this viewer was not shown (World._veil)
@@ -3079,13 +3128,15 @@ class Session:
                 "exits": [x for x in self._exits(pid) if self._reader_sees(x["to"])]}
 
     def _reader_feed(self, timeout: float, kinds: list[str] | None, since: int | None, poll: float,
-                     clock: Callable[[], float], sleep: Callable[[float], None], budget: int = 20_000) -> dict[str, Any]:
+                     clock: Callable[[], float], sleep: Callable[[float], None], budget: int = 20_000,
+                     body: str | None = None) -> dict[str, Any]:
         """wait for a read-only grant: the events of its part as a body standing there would come to know them, after
         `since` (default: now), with the cursor to pass next time. An event counts when it happens to or by something
         the grant reads (a hunt on the ridge, a goat that bleats), or when it is one of the world's public timers
         (meta `public_timers`: dawn, dusk) on the part or above it. Nothing hidden, no one's notes, no refusals, no
         edits and nobody's seat. Returns at the first such events or at the timeout, at most 200 at a time; a long
-        backlog comes back in pieces with `more: true`."""
+        backlog comes back in pieces with `more: true`. With `body` (a grant that watches through one body): the events
+        that reach that body, as it reads them (_events_for), and nothing about its seat."""
         start = clock()
         with self.engine.lock:
             self._tick()
@@ -3099,19 +3150,20 @@ class Session:
                 out: list[dict[str, Any]] = []
                 read = 0
                 while scan < hi and len(out) < 200 and read < budget:
-                    rows = w.events(since=scan, until=hi, kinds=kinds, skip=_INTERNAL_KINDS | _HOST_KINDS, limit=500)
+                    rows = w.events(since=scan, until=hi, kinds=kinds, skip=_INTERNAL_KINDS | _HOST_KINDS, limit=500,
+                                    **({"touching": body} if body else {}))
                     if not rows:
                         scan = hi
                         break
                     for r in rows:
                         scan, read = r["seq"], read + 1
-                        if self._reader_heard(r):
+                        if body or self._reader_heard(r):
                             out.append(r)
                         if len(out) >= 200 or read >= budget:
                             break
                 more = scan < hi and (len(out) >= 200 or read >= budget)
                 if out or more or clock() - start >= timeout:
-                    evs = self._events_for(None, out)
+                    evs = self._events_for(body, out)
                     for e in evs:
                         e.pop("by_player", None)  # whose seat it is stays the host's
                     b: dict[str, Any] = {"world": w.id, "t": w.t, "events": evs, "cursor": scan}
@@ -3301,6 +3353,10 @@ class Session:
     def _history_reader(self, touching: str | None) -> tuple[str | None, str | None]:
         """Whose log this is: a seat without the author's or observer's hand reads its own body's, and nothing else."""
         w = self.world
+        if self._witness() is not None:
+            self._not_witnessed(touching, "touching")
+            body = self._watched()
+            return body, body
         if AUTHOR not in self.capabilities and OBSERVER not in self.capabilities:
             p = w.principal(self.pid) if self.world_id else None
             if not (p and p.get("entity_id")):
@@ -4671,6 +4727,13 @@ class Session:
                 raise Rejected("a read-only grant's wait is its part's event feed: it takes since, kinds and timeout",
                                hint="wait(since=<the cursor it gave>, kinds=[...], timeout=30)")
             return self._reader_feed(timeout, kinds, since, poll, clock, sleep)
+        if self._witness() is not None:
+            if until is not None or full or positions or present:
+                raise Rejected("a watching grant's wait is the feed of what reaches its body: it takes since, kinds "
+                               "and timeout", hint="wait(since=<the cursor perceive or wait gave>, kinds=[...], timeout=30)")
+            with self.engine.lock:
+                self._watched()
+            return self._reader_feed(timeout, kinds, since, poll, clock, sleep, body=self._witness())
         if self.role == ORACLE:
             if until is not None or full or positions or kinds:
                 raise Rejected("an oracle's wait brings the calls on its things: it takes since and timeout",
@@ -5823,6 +5886,10 @@ _ANYONE_OPS = frozenset({"worlds", "use", "guide", "clock", "report_flaw", "leav
 _READER_OPS = _ANYONE_OPS | {"map", "inspect", "find", "perceive", "measure", "looks", "wait"}
 # What a read-only grant's feed leaves out besides the private and host kinds: edits, seats and the engine's faults.
 _READER_UNHEARD = frozenset({"patched", "embodied", "released", "script_error", "opinion", "merged"})
+# What a grant that watches through one body may call (Session._witness): that body's view, its log and its feed.
+_WITNESS_OPS = _ANYONE_OPS | {"perceive", "history", "history_count", "wait"}
+# What it never hears, though the body may: the body's own notes and goals, and the kinds a read-only feed leaves out.
+_WITNESS_UNHEARD = _PRIVATE_KINDS | _READER_UNHEARD
 
 # Events that carry words: one who does not understand (World.understands) hears their tone, not their text.
 _WORD_KINDS = frozenset({"say", "talked"})
