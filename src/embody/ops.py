@@ -3323,6 +3323,13 @@ class Session:
         history_count gives the total. `seq`: that one event, with its `causes` (the chain it came from) and its
         `effects` (what it set off)."""
         self._tick()
+        if (part := self._part_refusals(kinds, touching, seq)) is not None:
+            seen = self._refusals_in(part, since, until, kinds, self._history_filter(between, actor, text))
+            limit, offset = max(1, min(int(limit), 500)), max(0, int(offset or 0))
+            if newest:
+                seen = seen[:len(seen) - offset] if offset else seen
+                return seen[-limit:]
+            return seen[offset:offset + limit]
         me, touching = self._history_reader(touching)
         if seq is not None:
             return [self._event_whole(me, touching, int(seq))]
@@ -3345,10 +3352,39 @@ class Session:
         """How many events history would page through with these filters, and the first and last of them by seq:
         a cut list can say "12 of 140", and an absence is one you read the whole of."""
         self._tick()
-        me, touching = self._history_reader(touching)
-        seen = self._history_view(me, touching, since, until, kinds, self._history_filter(between, actor, text), text)
+        if (part := self._part_refusals(kinds, touching, None)) is not None:
+            seen = self._refusals_in(part, since, until, kinds, self._history_filter(between, actor, text))
+        else:
+            me, touching = self._history_reader(touching)
+            seen = self._history_view(me, touching, since, until, kinds, self._history_filter(between, actor, text), text)
         return {"ok": True, "total": len(seen), "first": seen[0]["seq"] if seen else None,
                 "last": seen[-1]["seq"] if seen else None}
+
+    def _part_refusals(self, kinds: list[str] | None, touching: str | None, seq: int | None) -> str | None:
+        """The part whose refusals this history reads, or None: a hand limited to one part (a builder, or a narrator or
+        author with limits under) that asks for refusals alone (act_refused, program_refused) reads every one tried on
+        a thing in its part, as the owner reads them for the whole world (a network's warden sees the break-ins on
+        its hosts without the owner relaying them, Nate 2026-11-28)."""
+        under = self.limits.get("under")
+        if (not under or self.role == OBSERVER_ROLE or touching is not None or seq is not None or not kinds
+                or not set(kinds) <= _REFUSAL_KINDS):
+            return None
+        return under
+
+    def _refusals_in(self, part: str, since: int, until: int | None, kinds: list[str],
+                     f: dict[str, Any]) -> list[dict[str, Any]]:
+        """The refused acts and programs tried on things in one part, oldest first: the deed, its words and its
+        reason, by the body that tried. Who sat behind that body stays off it (a part's hand meets the body)."""
+        w = self.world
+        out = []
+        for e in w.events(since=since, until=until, kinds=list(kinds), limit=10 ** 9, skip=_INTERNAL_KINDS, **f):
+            t = (e["payload"] or {}).get("target") if e["kind"] == "act_refused" else e["target_id"]
+            if not (isinstance(t, str) and w.get(t) and w.within(t, part)):
+                continue
+            pe = _public_event(e)
+            pe["payload"] = {k: v for k, v in (pe["payload"] or {}).items() if k != "by"}
+            out.append(pe)
+        return out
 
     def _history_reader(self, touching: str | None) -> tuple[str | None, str | None]:
         """Whose log this is: a seat without the author's or observer's hand reads its own body's, and nothing else."""
@@ -5326,6 +5362,16 @@ class Session:
             if not any(w.is_a(e["type"], t) for t in types):
                 raise Rejected(f"{f['name']} programs {', '.join(types) or 'nothing'}; {e['name'] or eid} is a {e['type']}",
                                hint="program a machine of a kind the frame names")
+            reach = None
+            if m.get("under") is not None:
+                # a frame whose code reaches one place whole (a network of hosts), never what lies outside it
+                reach = w.get(str(m["under"]))
+                if reach is None:
+                    raise Rejected(f"the place {f['name']} reaches is gone from the world",
+                                   hint="its owner names another with maker.under", code="frame_place_gone")
+                if not w.within(eid, reach["id"]) or eid == reach["id"]:
+                    raise Rejected(f"{f['name']} programs only what lies in {reach['name']}; {e['name'] or eid} is "
+                                   f"outside it", hint="program a machine inside that place")
             made = [x for x in (f["state"].get("made") or []) if x != [eid, verb]]
             recent = [t for t in (f["state"].get("made_at") or []) if now - float(t) < 3600]
             if not self._staff():
@@ -5342,7 +5388,7 @@ class Session:
                 if len(recent) >= int(m.get("per_hour") or 20):
                     raise Rejected(f"{f['name']} has made {len(recent)} verbs this hour, its most", hint="wait a while")
             pre = str(m.get("scripts") or f"maker_{f['id']}_")
-            limits = {"under": "self", "frame": f["id"], "scripts": pre}
+            limits = {"under": reach["id"] if reach else "self", "frame": f["id"], "scripts": pre}
         elif self.limits:
             limits = dict(self.limits)  # a limited grant's code carries its grant's limits, as define_script's does
         sid = f"{(limits or {}).get('scripts') or 'program_'}{verb}_{eid}"
@@ -5887,6 +5933,8 @@ _READER_OPS = _ANYONE_OPS | {"map", "inspect", "find", "perceive", "measure", "l
 # What a read-only grant's feed leaves out besides the private and host kinds: edits, seats and the engine's faults.
 _READER_UNHEARD = frozenset({"patched", "embodied", "released", "script_error", "opinion", "merged"})
 # What a grant that watches through one body may call (Session._witness): that body's view, its log and its feed.
+# The refusals a hand limited to one part reads in history for that part (_part_refusals)
+_REFUSAL_KINDS = frozenset({"act_refused", "program_refused"})
 _WITNESS_OPS = _ANYONE_OPS | {"perceive", "history", "history_count", "wait"}
 # What it never hears, though the body may: the body's own notes and goals, and the kinds a read-only feed leaves out.
 _WITNESS_UNHEARD = _PRIVATE_KINDS | _READER_UNHEARD

@@ -97,8 +97,15 @@ next holder has it. The world's owner makes one by giving a thing the key:
           "scripts": "binx_",              # the prefix of the scripts it makes (default maker_<frame id>_)
           "max_scripts": 12, "max_source": 6000, "per_hour": 20,   # caps, these are the defaults
           "review": False,                 # True: a new verb waits for the owner's review(); "writes": it may look until then
-          "revoked": False}                # True: its verbs stop and it makes no more
+          "revoked": False,                # True: its verbs stop and it makes no more
+          "under": None}                   # a place's id: its code reaches that place whole (below)
 ```
+
+A frame with `under` (the id of a place) reaches one place whole, as a network of hosts is: it programs only things
+inside that place, and its code reads and writes every thing there as it would its own machine, secrets included. It
+never touches a body in the place, nor what a body holds, and nothing outside the place. The code carries
+`"under": <that place>` in its limits in place of `"self"`; every other rule below holds as written. A place that is
+gone refuses the next program with `frame_place_gone`.
 
 Ops, open to players and minds (they refuse without a live frame in hand):
 

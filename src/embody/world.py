@@ -419,13 +419,15 @@ class Ctx(ScriptObject):
             if self._consent and self._actor and w.within(i, self._actor):
                 return True
             under = self._under()
-            if lim.get("under") == "self" and i != under and self._in_body(i):
+            if lim.get("frame") and i != under and self._in_body(i):
                 return False  # a frame's code reaches the machine and its load, never who rides it nor what they hold
             return not under or w.within(i, under)
 
         ids = [_ev(w, i) for i in ids]
         if ids and not (any(ok(i) for i in ids) if any_ else all(ok(i) for i in ids)):
-            where = "the thing it runs on" if lim.get("under") == "self" else f"under {lim.get('under')}"
+            where = ("the thing it runs on" if lim.get("under") == "self" else
+                     f"the place its frame reaches ({w.need(self._under())['name']}), never a body in it"
+                     if lim.get("frame") and w.get(self._under()) else f"under {lim.get('under')}")
             raise Rejected(f"this script's hand reaches only {where}, and never canon",
                            hint="a script defined by a limited grant writes inside that grant's limits")
         if kind is not None and not str(kind).startswith(lim.get("scripts") or "\0"):

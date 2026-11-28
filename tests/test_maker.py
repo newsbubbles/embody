@@ -360,3 +360,68 @@ def test_a_limited_authors_program_reaches_only_under_its_grant_and_its_code_car
     ring = gm.program("Rusty key", "ring", HAIL)  # the owner programs anything, unlimited
     assert ring["limits"] is None and not w.script(ring["script"]).limits
     assert "only under Hall" in call(ada, "unprogram", thing="Rusty key", verb="ring")["reason"]
+
+
+SWEEP = """
+def apply(ctx):
+    how = ctx.params.get("how")
+    ledger = ctx.find(name="Ledger")[0]
+    if how == "read":
+        return ledger.state.key
+    if how == "rekey":
+        ctx.patch(ledger, {"key": "new"})
+        ctx.patch(ctx.find(name="Gate")[0], {"locked": True})
+        return "done"
+    if how == "body":
+        ctx.patch(ctx.find(name="Ghost")[0], {"mood": "seen"})
+    if how == "out":
+        ctx.patch(ctx.find(name="Iron door")[0], {"locked": False})
+"""
+
+
+def test_a_frame_may_reach_one_place_whole_and_nothing_outside_it():
+    """A network's hosts are things in one hidden place: a frame with maker.under programs any of them, and its code
+    reads and writes every host there, never a body in it, never anything outside (Nate 2026-11-28, a hacking pack)."""
+    eng, w, gm, sam, nate = yard()
+    net = gm.spawn("room", "Hall", name="Net", state={"hidden": True})["id"]
+    gm.spawn("thing", "Net", name="Console")
+    gm.spawn("thing", "Net", name="Ledger", state={"key": "old", "secret": ["key"]})
+    gm.spawn("thing", "Net", name="Gate", state={"locked": False})
+    gm.spawn("creature", "Net", name="Ghost")
+    gm.chown("Console", owner="Guard")
+    gm.spawn("thing", "Guard", name="Warden's frame", state={"maker": {"types": ["thing"], "under": net}})
+    gm.move("Guard", "Net")  # the warden at a terminal: a body there, its code still never touches a body
+    out = sam.program("Console", "sweep", SWEEP)
+    assert out["limits"]["under"] == net
+    assert "programs only what lies in Net" in call(sam, "program", thing="Rusty key", verb="sweep", source=SWEEP)["reason"]
+    assert sam.act("sweep", "Console", {"how": "read"})["result"] == "old"  # a host's secret is the network's own
+    assert sam.act("sweep", "Console", {"how": "rekey"})["result"] == "done"
+    assert w.find(name="Ledger")[0]["state"]["key"] == "new" and w.find(name="Gate")[0]["state"]["locked"] is True
+    for how, said in (("body", "never a body in it"), ("out", "the place its frame reaches")):
+        with pytest.raises(Rejected) as e:
+            sam.act("sweep", "Console", {"how": how})
+        assert said in e.value.reason, how
+    assert w.find(name="Iron door")[0]["state"].get("locked") is True
+    gm.patch("Warden's frame", {"maker": {"types": ["thing"], "under": "nowhere"}})
+    assert call(sam, "program", thing="Gate", verb="sweep", source=SWEEP)["code"] == "frame_place_gone"
+
+
+def test_a_hand_on_one_part_reads_the_refusals_tried_there_and_nowhere_else():
+    """A network's warden sees the break-ins on its hosts: a builder limited to the network reads the refused acts and
+    programs tried on things in it, by the body that tried, never who sat behind that body."""
+    eng, w, gm, sam, nate = yard()
+    gm.spawn("room", "Hall", name="Net", state={"hidden": True})
+    gm.spawn("thing", "Net", name="Console")
+    gm.move("Prisoner", "Net")
+    inv = gm.invite("builder", label="Warden", limits={"under": "Net"}, vouched=True)
+    warden = eng.session_for_token(inv["token"])
+    assert call(nate, "act", verb="crack", target="Console")["ok"] is False
+    assert call(nate, "program", thing="Console", verb="crack", source=HAIL)["ok"] is False
+    assert call(sam, "act", verb="crack", target="Iron door")["ok"] is False  # outside the network
+    seen = warden.history(kinds=["act_refused", "program_refused"])
+    console, prisoner = w.find(name="Console")[0]["id"], w.find(name="Prisoner")[0]["id"]
+    assert [e["kind"] for e in seen] == ["act_refused", "program_refused"]
+    assert seen[0]["payload"]["target"] == console and seen[0]["actor"] == prisoner
+    assert all("by" not in e["payload"] for e in seen) and "frame" in seen[1]["payload"]["reason"]
+    assert warden.history_count(kinds=["program_refused"])["total"] == 1
+    assert call(warden, "history", kinds=["say"])["ok"] is False  # the rest of the log stays the body's own

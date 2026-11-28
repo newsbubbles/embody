@@ -1348,5 +1348,10 @@
     "kind": "contract",
     "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
     "sample": "'under' in lim"
+  },
+  "src/embody/ops.py:ba6e7229d0": {
+    "kind": "contract",
+    "why": "the engine's own refusal event kinds a part's hand reads in history",
+    "sample": "act_refused, program_refused"
   }
 }
