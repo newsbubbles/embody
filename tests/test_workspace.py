@@ -181,6 +181,30 @@ def test_a_world_pack_that_extends_layers_its_files_over_the_workspace_pack(tmp_
     assert "LOUD = 'HOARSE'" in gm.script_source("yell")["source"]
 
 
+def test_a_script_defined_live_expands_an_include_that_uses_another(tmp_path):
+    # a pack's include may itself use() another (d20's common uses needs); defined live, each is expanded, the world
+    # folder's own packs first, as the build expands them
+    world = _shouting_pack(tmp_path)
+    pack = tmp_path / "packs" / "shouting" / "scripts"
+    (pack / "_common.py").write_text('use("pitch")\nLOUD = "LOUD"\n')
+    (pack / "_pitch.py").write_text("PITCH = 'LOUD'\n")
+    gm = Engine(workspace=tmp_path).session("gm", capabilities=[AUTHOR])
+    load_world(gm, "the-pit")
+    gm.define_script("yell", 'use("common")\ndef apply(ctx):\n    ctx.emit("yelled", target=ctx.actor, how=LOUD)\n')
+    src = gm.script_source("yell")["source"]
+    assert "PITCH = 'LOUD'" in src and "use(" not in src
+    own = world / "packs" / "shouting"
+    (own / "scripts").mkdir(parents=True)
+    (own / "pack.py").write_text("EXTENDS = True\n")
+    (own / "scripts" / "_pitch.py").write_text("PITCH = 'SHRILL'\n")
+    gm.define_script("yell", 'use("common")\ndef apply(ctx):\n    ctx.emit("yelled", target=ctx.actor, how=LOUD)\n')
+    assert "PITCH = 'SHRILL'" in gm.script_source("yell")["source"]
+    (pack / "_pitch.py").write_text('use("common")\nPITCH = 1\n')
+    (own / "scripts" / "_pitch.py").unlink()
+    with pytest.raises(Rejected, match="includes itself"):
+        gm.define_script("yell", 'use("common")\ndef apply(ctx):\n    pass\n')
+
+
 def test_a_world_pack_needs_no_workspace_pack_unless_it_extends_one(tmp_path):
     world = _shouting_pack(tmp_path)
     (world / "build.py").write_text((world / "build.py").read_text().replace('["shouting"]', '["shouting", "echoes"]'))

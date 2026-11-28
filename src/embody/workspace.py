@@ -251,10 +251,13 @@ def resolve_uses(sid: str, raw: dict[str, str], known: dict[str, str], stack: tu
             name = "_" + name  # an include-only file: scripts/_common.py is used as use("common")
         if name in raw:
             out.append(resolve_uses(name, raw, known, stack + (sid,)))
-        elif name in known:
-            out.append(known[name])
-        elif "_" + name in known:
-            out.append(known["_" + name])
+        elif name in known or "_" + name in known:
+            key = name if name in known else "_" + name
+            text = known[key]
+            if any(USE_LINE.match(x) for x in text.splitlines()):
+                # an include read raw from a pack's folder (a live define) may use() another: expand it as the build does
+                text = resolve_uses(key, {key: text}, known, stack + (sid,))
+            out.append(text)
         else:
             raise Rejected(f"script {sid!r} uses {name!r}, which is not in this folder, a pack loaded before it, or the world",
                            hint="name a script file beside it, add the pack to requires, or define the script first")
