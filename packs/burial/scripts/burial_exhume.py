@@ -11,7 +11,7 @@ def check(ctx):
 def apply(ctx):
     me = ctx.actor
     g = ctx.target
-    spend_water(ctx, me)
+    spend_toil(ctx, me)
     ctx.patch(me, {"exhuming": {"grave": g.id, "at": me.parent.id}})
     ctx.emit("scene", target=g.parent, reach=1, text=me.name + " starts digging up " + g.name + ".")
     ctx.log("you dig; stay here until it is done")

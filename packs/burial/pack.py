@@ -17,8 +17,8 @@ pack that emits nothing) and catches up any turn a timer missed. Revival is a ho
 `decay` and `description_alive` (the description it had before it turned) with the rest.
 
 Burying. `bury` is anyone's verb, done to a dead body here, and works only where the place, or a thing in it, has
-`burial_ground: True` (as `water_source` marks water). It takes a quarter of a world hour of digging, and 2 water
-from a body that keeps water (root `burial.water`). Params: `words` (what is said over it, optional, at most 200
+`burial_ground: True`. It takes a quarter of a world hour of digging, and what a dig costs a body is the world's
+needs' to say (the needs pack: `unfit` and `charge` for "dig"; nothing by default). Params: `words` (what is said over it, optional, at most 200
 characters, root `burial.words_max`; no ids and no tool calls, as `say` refuses them), `marker` (a portable thing
 you hold, by name or id, set at its head). When the time is out, if the digger and the body are both still there,
 the body leaves play: it goes into a new `grave` in the place, hidden, with what it carried, and the grave keeps
@@ -53,6 +53,7 @@ on a place or a thing), who digs, and its customs (rules that answer `buried` an
 
 PACK = {"name": "burial", "description": "The dead decay by world time; the living bury them in burial grounds, "
                                          "mark, inscribe and adorn graves, and may exhume them at a cost."}
+REQUIRES = ["needs"]  # what a body's needs cost and allow, filled by a world (packs/needs)
 
 RULES = [
     {"id": "burial", "date": "2026-11-17",

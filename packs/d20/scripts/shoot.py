@@ -7,7 +7,7 @@ def check(ctx):
     if me.state.dead:
         return "the dead do not fight"
     if me.state.down:
-        return "you are down: yield, drink or crawl"
+        return "you are down: " + down_ways()
     w = ranged(me)
     if w is None:
         return "you hold nothing that shoots"

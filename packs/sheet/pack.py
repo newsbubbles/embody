@@ -12,7 +12,7 @@ The numbers, so a narrator can explain a roll:
   `scope` in words and `related` skills. A related skill lends its rank // 3 when that is more than the skill's own;
   related ranks never stack. A skill the skillbook does not name rolls untrained on acuity (`untrained` in the rules).
   An author adds a skill by patching the skillbook: no code.
-- A check is d20 + modifier + rank + grants against a difficulty. Wounded costs 2, thirsty costs 2, as for everyone.
+- A check is d20 + modifier + rank + grants against a difficulty. Wounded costs 2, and a world's needs add theirs, as for everyone.
   A natural 1 or 20 is just a number.
 - Grants: `grants` on a body, a list of {source, bonus, skill, place, until, uses, condition}. Each one for this skill
   (none: any) in this place (none: anywhere) before `until` (world t) adds its bonus; from one source only the largest
@@ -31,8 +31,8 @@ The numbers, so a narrator can explain a roll:
 - Teachers: with `self_taught` on the root's `sheet_rules` (none by default), use raises a skill only to that rank;
   past it, use banks experience up to the next rank (`learned` says `teacher`: true when it is full) and a teacher
   turns it into the rank. A teacher is any body with `teaches`: {skill: {up_to, price, every_days}}. `train` (d20,
-  on the teacher, params `skill`) spends the experience, pays the `price` (`water` from your own, any other key a
-  stack of that kind you hold, such as ember, handed to the teacher), and emits `trained`; `every_days` keeps a
+  on the teacher, params `skill`) spends the experience, pays the `price` (a key your own state holds as a number from it, any other
+  key in a stack of that kind you hold, such as ember, handed to the teacher), and emits `trained`; `every_days` keeps a
   teacher to one lesson a student in that many world days. A teacher teaches from rank 1: below self_taught a lesson
   is experience (`lesson_xp`; none: a third of the rank's cost). A teacher teaches only below its own rank in the skill
   (a sheet's rank, or a flat skill), up to its `up_to`, and with `teach_skill` set only with rank 1 or more in that

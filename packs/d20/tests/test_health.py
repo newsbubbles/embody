@@ -1,5 +1,5 @@
-"""One health bar (hp), one readable condition on every body, death by thirst after a few dry days, and "you are
-dead" before any other refusal (Nate, 2026-11-14)."""
+"""One health bar (hp), one readable condition on every body, and "you are dead" before any other refusal (Nate,
+2026-11-14). Death by thirst is a world's water (the outpost fixture's packs/water/tests/test_thirst_death.py)."""
 
 import shutil
 from pathlib import Path
@@ -37,7 +37,7 @@ def populate(s):
 
 @pytest.fixture
 def flats(tmp_path):
-    for p in ("village", "d20"):
+    for p in ("village", "d20", "needs"):
         shutil.copytree(REPO / "packs" / p, tmp_path / "packs" / p, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     (tmp_path / "packs" / "__init__.py").write_text("", encoding="utf-8")
     (tmp_path / "worlds" / "flats").mkdir(parents=True)
@@ -45,7 +45,6 @@ def flats(tmp_path):
     eng = Engine(workspace=tmp_path, record=False)
     gm = eng.session("gm", capabilities=[AUTHOR])
     load_world(gm, "flats")
-    eng.world("flats").set_meta({"day_seconds": 600})  # ten thirst beats a day
     return eng, gm
 
 
@@ -71,9 +70,7 @@ def test_conditions_and_their_ways_out(flats):
     gm.patch("Dov", {"hp": 3, "max_hp": 6})
     assert cond(gm, "Dov")[0] == "hurt" and "-2" in cond(gm, "Dov")[1]
     gm.patch("Dov", {"down": True, "hp": 0})
-    assert cond(gm, "Dov") == ("down (wounds)", "rest with water, or someone tends you")
-    gm.patch("Dov", {"downed_by": "thirst"})
-    assert cond(gm, "Dov")[0] == "down (thirst)" and cond(gm, "Dov")[1].startswith("drink")
+    assert cond(gm, "Dov") == ("down (wounds)", "rest, or someone tends you")
     gm.patch("Dov", {"dead": True})
     assert cond(gm, "Dov") == ("dead", None)
     gm.patch(gm.summary()["root"], {"condition_notes": {"hurt": "see the leech"}})
@@ -90,7 +87,7 @@ def test_the_dead_hear_you_are_dead_first(flats):
     p = eng.session("p")
     p.join("flats", "Ada")
     gm.patch("Ada", {"dead": True, "down": True, "hp": 0})
-    for verb, target in (("go", "Well"), ("check", None), ("drink", "Well")):
+    for verb, target in (("go", "Well"), ("check", None)):
         with pytest.raises(Rejected) as r:
             p.act(verb, target)
         assert r.value.reason == "you are dead"
@@ -98,52 +95,6 @@ def test_the_dead_hear_you_are_dead_first(flats):
         p.say("help")
     assert r.value.reason == "you are dead"
     assert p.perceive()["you"]["condition"] == "dead"  # still in the seat, still seeing
-
-
-def beats(gm, seconds):
-    # a long step fires each periodic tick once and skips the gap, so walk the clock a thirst beat at a time
-    for _ in range(int(seconds // 60)):
-        gm.clock(step=60)
-
-
-def dry_down(gm, names):
-    for n in names:
-        gm.patch(n, {"water": 0, "hp": 0, "down": True, "wounded": True, "downed_by": "thirst"})
-
-
-def test_left_dry_a_body_fades_and_dies_in_its_days(flats):
-    eng, gm = flats
-    dry_down(gm, ("Ada", "Bel", "Cass"))
-    beats(gm, 60)  # the first dry beat starts the count for bodies down before it existed
-    beats(gm, 600)
-    died = {e["target_id"] for e in events(eng, "died")}
-    names = {gm.inspect(n)["id"]: n for n in ("Ada", "Bel", "Cass")}
-    assert {names[i] for i in died} == {"Ada"}  # body 2: one day
-    assert any(e["payload"]["day"] == 1 and e["payload"]["of"] == 2 for e in events(eng, "fading"))
-    assert gm.inspect("Bel")["fading"] == 1
-    beats(gm, 600)
-    assert {names[i] for i in {e["target_id"] for e in events(eng, "died")}} == {"Ada", "Bel"}
-    beats(gm, 600)
-    assert {names[i] for i in {e["target_id"] for e in events(eng, "died")}} == {"Ada", "Bel", "Cass"}
-    assert all(e["payload"]["why"] == "thirst" for e in events(eng, "died"))
-    assert cond(gm, "Ada")[0] == "dead"
-
-
-def test_water_in_time_saves_and_a_world_may_turn_it_off(flats):
-    eng, gm = flats
-    dry_down(gm, ("Cass",))
-    beats(gm, 60 + 600)
-    assert gm.inspect("Cass")["fading"] == 1
-    gm.spawn("thing", "Cass", "Waterskin", state={"left": 3})
-    p = eng.session("p")
-    p.join("flats", "Cass")
-    p.act("drink", "Waterskin")  # down from thirst, a drink is still yours to take
-    st = gm.inspect("Cass")["state"]
-    assert not st.get("down") and "dry_since" not in st and "fading" not in st
-    gm.patch(gm.summary()["root"], {"thirst_death_days": False})
-    dry_down(gm, ("Cass",))
-    beats(gm, 3000)
-    assert not events(eng, "died")
 
 
 def test_vigor_becomes_hp_on_install():

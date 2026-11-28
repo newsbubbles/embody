@@ -1,3 +1,10 @@
+use("needs")
+
+def down_ways():
+    # what a body that is down may still do: yield and crawl, and what the world's needs add (down_verbs)
+    names = ["yield"] + [w[0] for w in down_verbs()] + ["crawl"]
+    return ", ".join(names[:-1]) + " or " + names[-1]
+
 SKILLS = {"blade": "body", "brawl": "body", "climb": "body", "stealth": "wits", "survival": "wits", "lore": "wits", "lockpick": "wits",
           "aim": "wits", "parley": "will", "resolve": "will"}
 
@@ -12,8 +19,7 @@ def bonus(who, skill, ctx=None):
     b = natural(ctx, who, skill)
     if st.wounded:
         b = b - 2
-    if st.thirsty:
-        b = b - 2
+    b = b + roll_mod(who)  # what the world's needs add (the needs pack): none by default
     if ctx is not None and (st.grants or (st.sheet and st.aid)):
         b = b + take_grants(ctx, who, skill, who.parent)
     return b
@@ -298,150 +304,6 @@ def held(who, flag):
             return it
     return None
 
-def endless(thing):
-    # a source with no level never runs dry: a well, a spring, a place that is a source; drawing from it costs nobody's count
-    return thing is not None and bool(thing.state.water_source) and thing.state.left is None
-
-def kept_for(src, who):
-    # whether a body's own idle care may drink from this source: `keep_for` names whose water it is (a faction,
-    # an id, or a list of them); none means anyone's. A seat that chooses to drink from another's store still can.
-    keep = src.state.keep_for
-    if who is None or keep is None:
-        return True
-    names = keep if isinstance(keep, list) else [keep]
-    return who.id in names or (who.state.faction is not None and who.state.faction in names)
-
-def water_here(ctx, place, who=None):
-    # the place itself if it is a source, else the thing here that is one with the most left (an endless one
-    # first). With `who`, only the water kept for them (kept_for).
-    if place is None:
-        return None
-    if place.state.water_source and kept_for(place, who):
-        return place
-    best = None
-    for p in ctx.children(place, "thing"):
-        if not p.state.water_source or not kept_for(p, who):
-            continue
-        if p.state.left is None:
-            return p
-        if int(p.state.left) > 0 and (best is None or int(p.state.left) > int(best.state.left)):
-            best = p
-    return best
-
-def known_way(who, place):
-    # a hidden place is on a body's map only if it is its own side's
-    return not (place.state.hidden and place.state.known_to != who.state.faction)
-
-def way_out(place):
-    # a place you may step out of into the place that holds it, with no way drawn between them: one that says
-    # `way_out` (a tent, a cart), or a vehicle (the vehicles pack: its way out is alight)
-    if place.state.way_out is not None:
-        return bool(place.state.way_out)
-    return place.is_a("vehicle")
-
-def ways_from(ctx, pid):
-    # the places one step from a place: its ways, and the place that holds it when it may be stepped out of
-    out = [e["target"] for e in ctx.edges(pid, "connects_to", "out")]
-    p = ctx.get(pid)
-    if p is not None and p.parent is not None and way_out(p):
-        out.append(p.parent.id)
-    return out
-
-def first_step(ctx, who, here, goal, limit):
-    # breadth-first over the ways (and out of a vehicle or anything else that may be stepped out of): the first step
-    # on the shortest way this body knows to `goal` (a place id), or, with goal None, to the nearest place with water
-    # in it. None when there is none within `limit` steps. It never steps into or through a place where someone of a
-    # side that has outlawed this body stands (watched): the walk goes around them, or waits.
-    foes = outlawed_by(ctx, who)
-    seen = {here.id: True}
-    frontier = [[here.id, None]]
-    for depth in range(limit):
-        nxt = []
-        for item in frontier:
-            for tid in ways_from(ctx, item[0]):
-                if tid in seen:
-                    continue
-                seen[tid] = True
-                t = ctx.get(tid)
-                if t is None or watched(ctx, t, foes):
-                    continue
-                first = item[1] if item[1] is not None else tid
-                if tid == goal:
-                    return ctx.get(first)
-                if not known_way(who, t):
-                    continue
-                if goal is None and water_here(ctx, t, who) is not None:
-                    return ctx.get(first)
-                nxt.append([tid, first])
-        frontier = nxt
-    return None
-
-def outlawed_by(ctx, who):
-    # the names of the sides that have outlawed this body, once time has forgiven what it will
-    out = []
-    for f in ctx.find(type="faction", limit=20):
-        if (f.state.hostile or {}).get(who.id) and outlaw_of(ctx, f, who):
-            out.append(f.name)
-    return out
-
-def watched(ctx, place, foes):
-    # someone of one of these sides stands here, on their feet: a place a body's own walks keep clear of
-    if not foes:
-        return False
-    for p in ctx.children(place, "creature"):
-        if p.state.faction in foes and not p.state.down and not p.state.dead:
-            return True
-    return False
-
-def water_near(ctx, who, here):
-    # the first step toward the nearest water this body knows the way to (six steps at most)
-    return first_step(ctx, who, here, None, 6)
-
-def revive(ctx, who, water):
-    # a body thirst put down gets up when it has drunk; a blade's work stays done until someone sees to it
-    st = who.state
-    if st.down and st.downed_by == "thirst" and water > 3:
-        ctx.patch(who, {"down": False, "downed_by": None, "hp": max(1, int(st.hp or 0)), "dry_since": None, "fading": None})
-        ctx.emit("rose", target=who, reach=1, by="water")
-
-# how many world days a body left down and dry lasts, by its body: the days for a body of at least that much. A world
-# tunes it with `thirst_death_days` on its root (the same shape), or false for a thirst that never kills.
-THIRST_DEATH_DAYS = {"0": 1, "3": 2, "4": 3}
-
-def thirst_days(ctx, who):
-    table = ctx.root().state.thirst_death_days
-    if table is False:
-        return None
-    table = table or THIRST_DEATH_DAYS
-    body = int(who.state.body or 0)
-    days = None
-    best = -1
-    for k in table:
-        if int(k) <= body and int(k) > best:
-            best = int(k)
-            days = table[k]
-    return days
-
-def fade(ctx, who):
-    # a body thirst put down that stays dry: `fading` each world day it lasts, so whoever finds it sees the time
-    # running out, and `died` (why thirst) when its days are spent. The count starts when it went down.
-    st = who.state
-    days = thirst_days(ctx, who)
-    if days is None:
-        return
-    if st.dry_since is None:
-        ctx.patch(who, {"dry_since": ctx.t})  # down before deaths by thirst existed: its days start now
-        return
-    gone = (ctx.t - float(st.dry_since)) / ctx.day_seconds()
-    if gone >= float(days):
-        ctx.patch(who, {"dead": True, "hp": 0, "dry_since": None, "fading": None})
-        ctx.emit("died", target=who, reach=-1, why="thirst", days=days)
-        return
-    n = int(gone)
-    if n >= 1 and n > int(st.fading or 0):
-        ctx.patch(who, {"fading": n})
-        ctx.emit("fading", target=who, reach=1, why="thirst", day=n, of=days)
-
 def settle(ctx, who, cause):
     # derive the conditions from hp and say what changed
     st = who.state
@@ -454,37 +316,9 @@ def settle(ctx, who, cause):
         ctx.patch(who, {"wounded": True})
         ctx.emit("wounded", target=who, reach=1, by=cause)
 
-# heavy work makes a body sweat: a point of water for a blow in a fight, a harvest, a dig, dressing stone, forcing a
-# lock, or a walk to or from open ground under more than half its carry. A world tunes it with `sweat` on its root: a
-# table of costs by key (a verb, or "fight" and "heavy_walk") over these, or false for none.
-SWEAT = {"fight": 1, "harvest": 1, "dig": 1, "dress": 1, "break": 1, "heavy_walk": 1}
-
-def sweat_cost(ctx, key):
-    table = ctx.root().state.sweat
-    if table is False:
-        return 0
-    if table and table.get(key) is not None:
-        return table.get(key)
-    return SWEAT.get(key, 0)
-
-def sweat(ctx, who, key):
-    n = sweat_cost(ctx, key)
-    st = who.state
-    if not n or st.dead or st.water is None:
-        return 0
-    water = max(0, int(st.water) - int(n))
-    changes = {"water": water}
-    if water <= 3 and not st.thirsty:
-        changes["thirsty"] = True
-    ctx.patch(who, changes)
-    ctx.emit("sweated", target=who, reach=0, by=key, cost=n, water=water)
-    if changes.get("thirsty"):
-        ctx.emit("thirsty", target=who, reach=0, water=water)
-    return n
-
 def strike(ctx, me, t, slow):
     # one blow: the opposed roll, the ward, the damage, the conditions. Used by attack and by fighters' ticks.
-    sweat(ctx, me, "fight")
+    charge(ctx, me, "fight")  # what a blow costs the body, in the world's needs
     weapon = melee(me)
     wname = weapon.name if weapon else "bare hands"
     ward = held(t, "ward")

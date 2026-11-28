@@ -142,6 +142,7 @@ open it fights on. A blow from another beast (a hunt) never makes it break off.
 """
 
 PACK = {"name": "beasts", "description": "Animals that grow up, eat what the land gives, can be tamed and kept, and breed as far as the land carries."}
+REQUIRES = ["needs"]  # what a body's needs cost and allow, filled by a world (packs/needs)
 
 # What the engine reads back from this pack (world.PACK_DECLARES): the chronicle's routine kinds.
 CHRONICLE_ROUTINE = ["mended"]

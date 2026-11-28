@@ -299,7 +299,7 @@ def test_factions_remember_and_outlaw_and_their_fighters_act_on_it():
     # the Captain's tick now turns on her even without a duel; another Garrison fighter would too
     gm.spawn("fighter", "The Yard", "Keep guard", state={"faction": "the Garrison", "body": 25})
     gm.patch("Scout", {"hp": 30, "max_hp": 30})
-    for _ in range(5):  # a few ticks: the rolls are seeded by the log, a miss or two is not a failure
+    for _ in range(20):  # ticks enough: the rolls are seeded by the log, so a run of misses is luck, not a failure
         gm.clock(step=6)
         if state(gm, "Scout")["hp"] < 30:
             break

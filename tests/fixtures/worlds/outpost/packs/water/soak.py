@@ -1,13 +1,13 @@
 """Soak a world: run it for days with nobody playing and say who went dry and which water ran out.
 
-Part of the d20 pack's water rules, for any world that uses them. The world is built fresh in memory (your
+Part of this world's water pack (packs/water), with the water it soaks: an engine pack keeps no one world's needs. The world is built fresh in memory (your
 database is not touched), every playable seat is held by someone who never acts (a mind on a watcher, a player
 asleep; `--seats none` leaves them empty), and the clock runs in steps. What comes back is per body (lowest
 water, hours thirsty, whether thirst put it down and when) and per source (lowest, when it ran dry, how often
 something filled it again). A world whose routines keep it alive shows nobody down and no source dry for good.
 
-    uv run python packs/d20/soak.py tests/fixtures/worlds/outpost --days 7
-    uv run python packs/d20/soak.py tests/fixtures/worlds/outpost --days 7 --set "Captain.water=2" --json
+    uv run python tests/fixtures/worlds/outpost/packs/water/soak.py tests/fixtures/worlds/outpost --days 7
+    uv run python tests/fixtures/worlds/outpost/packs/water/soak.py tests/fixtures/worlds/outpost --days 7 --set "Captain.water=2" --json
 
 `--set "Name.key=value"` patches an entity's state before the soak (a value is read as JSON when it parses, so
 true, 3 and "x" all work), to soak the world as a story left it. Exit code 1 when thirst put anyone down.
@@ -17,11 +17,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
-REPO = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").exists())
+def _workspace() -> Path:
+    """The engine workspace this world is loaded from: $EMBODY_WORKSPACE, else the first folder above this file (as
+    linked, not resolved: a world is its own repo, linked into the engine's worlds/) or the working directory that
+    holds the engine (pyproject.toml and src/embody)."""
+    env = os.environ.get("EMBODY_WORKSPACE")
+    for p in ([Path(env)] if env else []) + list(Path(__file__).absolute().parents) + [Path.cwd(), *Path.cwd().parents]:
+        if (p / "pyproject.toml").exists() and (p / "src" / "embody").is_dir():
+            return p
+    raise RuntimeError("no embody workspace above this world: set EMBODY_WORKSPACE")
+
+
+REPO = _workspace()
 DAY = 86400.0
 
 

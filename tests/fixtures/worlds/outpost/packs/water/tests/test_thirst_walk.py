@@ -2,7 +2,7 @@
 a watcher, went idle; its idle care walked the body off for water and through the people who had outlawed it. Every
 thirst walk, a held seat's too, now goes around a side that outlawed the body, or waits."""
 
-from packs.d20.tests.test_rules_d20 import outpost, state
+from packs.d20.tests.test_rules_d20 import outpost, state  # the outpost keeps its own water (packs/water)
 
 
 def where(gm, name):

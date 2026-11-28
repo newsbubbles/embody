@@ -55,7 +55,7 @@ def wild(tmp_path):
 
 
 def make_wild(tmp_path, seed=7):
-    for p in ("village", "d20", "beasts"):
+    for p in ("village", "d20", "beasts", "needs"):
         shutil.copytree(REPO / "packs" / p, tmp_path / "packs" / p, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     (tmp_path / "worlds" / "wild").mkdir(parents=True)
     (tmp_path / "worlds" / "wild" / "build.py").write_text(BUILD.replace('"seed": 7', f'"seed": {seed}'), encoding="utf-8")

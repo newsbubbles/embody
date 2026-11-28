@@ -18,7 +18,7 @@ WORLD = {
     "name": "The Outpost",
     "seed": 23,
     "description": "A test world for the d20 rules: a keep, a yard, a road, open sand, a ridge, a market.",
-    "requires": ["d20", "village", "vehicles", "beasts"],
+    "requires": ["d20", "water", "village", "vehicles", "beasts"],
 }
 
 FACTIONS = ["the Garrison", "the Hill Folk", "the Rivals", "the Traders"]

@@ -8,8 +8,14 @@ def on(ctx, event):
     if event.kind == "before_act":
         if a.state.dead:
             ctx.reject("the dead do nothing", "this seat is over; join another or watch")
-        if a.state.down and verb not in ["yield", "drink", "crawl"]:
-            ctx.reject("you are down: you can yield, drink or crawl", "act('yield', <who>), act('drink', <skin>) or act('crawl', <place>)")
+        if a.state.down:
+            # yield and crawl, and what the world's needs let a body that is down still do (down_verbs)
+            ways = [["yield", "<who>"]] + down_verbs() + [["crawl", "<place>"]]
+            if verb not in [w[0] for w in ways]:
+                names = [w[0] for w in ways]
+                calls = ["act('" + w[0] + "', " + w[1] + ")" for w in ways]
+                ctx.reject("you are down: you can " + ", ".join(names[:-1]) + " or " + names[-1],
+                           ", ".join(calls[:-1]) + " or " + calls[-1])
     elif event.kind == "act":
         if a.state.braced and verb != "brace":
             ctx.patch(a, {"braced": False})
@@ -17,12 +23,5 @@ def on(ctx, event):
             # a deed wakes the one who does it
             ctx.patch(a, {"asleep": False})
             ctx.emit("woke", target=a, reach=1, by=a.id, why="rose")
-        # heavy deeds cost water (the table in common); a fight's blows pay in strike, works labour in its own tick
-        if verb in ["go", "crawl"]:
-            here = a.parent
-            to = ctx.get(event.payload.get("target")) if event.payload.get("target") else None
-            carry = a.state.carry
-            if carry and ctx.load(a) > float(carry) / 2 and ((here and here.state.open) or (to and to.state.open)):
-                sweat(ctx, a, "heavy_walk")
-        elif verb not in ["fight", "heavy_walk"]:
-            sweat(ctx, a, verb)
+        # what a deed costs the body, in the world's needs (the needs pack: none by default)
+        after_deed(ctx, a, verb, event)

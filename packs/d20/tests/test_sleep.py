@@ -1,6 +1,7 @@
-"""d20 sleep: a body lies down (`sleep`, or `away(sleep=true)` as its seat goes idle), mends twice as fast for the
-same water, hears only what is loud or done to it, and is easy prey: a blow lands with advantage, a quiet hand can
-search it, and a blow, a word to it, a noise, thirst or its own next deed wakes it."""
+"""d20 sleep: a body lies down (`sleep`, or `away(sleep=true)` as its seat goes idle), mends twice as fast, hears
+only what is loud or done to it, and is easy prey: a blow lands with advantage, a quiet hand can
+search it, and a blow, a word to it, a noise or its own next deed wakes it (and a
+world's own need: thirst in the outpost fixture's water pack)."""
 
 import shutil
 from pathlib import Path
@@ -39,7 +40,7 @@ def populate(s):
 
 @pytest.fixture
 def camp(tmp_path):
-    for p in ("village", "d20"):
+    for p in ("village", "d20", "needs"):
         shutil.copytree(REPO / "packs" / p, tmp_path / "packs" / p, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     (tmp_path / "packs" / "__init__.py").write_text("", encoding="utf-8")
     (tmp_path / "worlds" / "camp").mkdir(parents=True)
@@ -68,7 +69,7 @@ def test_away_with_sleep_lies_down_and_the_card_says_so(camp):
         ada.act("sleep")
 
 
-def test_asleep_it_mends_twice_as_fast_for_the_same_water(camp):
+def test_asleep_it_mends_twice_as_fast(camp):
     eng, gm, ada, bel = camp
     gm.clock(step=600)
     awake = gm.inspect("Ada")["state"]
@@ -80,7 +81,6 @@ def test_asleep_it_mends_twice_as_fast_for_the_same_water(camp):
     assert st["hp"] == 7  # 3, then 5, then 7
     mended = [e for e in kinds(eng, "mended")]
     assert [e["payload"]["hp"] for e in mended] == [3, 5, 7]
-    assert st["mend_owed"] == 1  # water is owed by the beat, not the point: three beats paid one, owe one, asleep or not
 
 
 def test_a_sleeper_hears_only_what_is_loud_or_done_to_it(camp):
@@ -140,14 +140,3 @@ def test_a_quiet_hand_searches_a_sleeper_and_a_clumsy_one_wakes_them(camp):
     assert gm.inspect("Purse")["parent"] == gm.inspect("Ada")["id"]
     with pytest.raises(Rejected):
         bel.act("search", "Ada")  # awake now: she would not let you
-
-
-def test_thirst_wakes_a_sleeper(camp):
-    eng, gm, ada, bel = camp
-    ada.act("sleep")
-    gm.patch("Ada", {"water": 4})
-    gm.clock(step=60)
-    assert gm.inspect("Ada")["state"]["asleep"]  # asleep, a beat in the shade is half a point
-    gm.clock(step=60)
-    assert not gm.inspect("Ada")["state"].get("asleep")
-    assert kinds(eng, "woke")[-1]["payload"]["why"] == "thirst"

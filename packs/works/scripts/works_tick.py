@@ -1,4 +1,5 @@
 use("works")
+use("needs")
 # The project's own clock: the crew nobody plays walks to the works in working hours and home after, works while it
 # is there and nothing stops it, is paid at the turn of each pay day (or walks off after two days unpaid), and a
 # settling stage sets. Minds and players work by `work`; their hours count in its finish, not here.
@@ -68,14 +69,14 @@ def tick(ctx):
         c = crew[wid]
         if w is None or ctx.embodied(w) or w.state.down:
             continue
-        thirsty = w.state.water is not None and int(w.state.water) <= 3
-        if hours and not thirsty and not at_site(proj, w) and adjacent(ctx, w.parent, site):
+        unfit_now = unfit(ctx, w, "works") is not None  # the world's needs keep it from work (the needs pack)
+        if hours and not unfit_now and not at_site(proj, w) and adjacent(ctx, w.parent, site):
             step_to(ctx, w, site, proj.id)
         elif not hours and at_site(proj, w) and c.get("home") and c.get("home") != site.id:
             home = ctx.get(c.get("home"))
             if home is not None and adjacent(ctx, site, home):
                 step_to(ctx, w, home, None)
-        if hours and at_site(proj, w) and not thirsty:
+        if hours and at_site(proj, w) and not unfit_now:
             working.append(w)
     stage = stage_of(proj)
     if stage is not None and hours and dt > 0 and not blockers(ctx, proj, None, None):
@@ -85,8 +86,8 @@ def tick(ctx):
             if crew[w.id].get("role") in roles:
                 who.append(w.id)
                 toil = float(w.state.toil or 0) + dt / 3600
-                if toil >= 2 and w.state.water is not None:
-                    ctx.patch(w, {"toil": toil - 2, "water": max(0, int(w.state.water) - 1)})
+                if toil >= 2 and charge(ctx, w, "works"):  # two hours of labour, paid in the world's needs
+                    ctx.patch(w, {"toil": toil - 2})
                 else:
                     ctx.patch(w, {"toil": toil})
         if who:

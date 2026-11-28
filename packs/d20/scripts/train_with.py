@@ -2,9 +2,9 @@ use("common")
 # A teacher (a body whose `teaches` names the skill) teaches from rank 1. Below the rank a body reaches alone
 # (sheet_rules' `self_taught`) a lesson gives experience (`lesson_xp`; none: a third of the rank's cost); at or past it
 # the teacher turns experience the body earned by use into the next rank. A teacher teaches only below its own rank in
-# the skill (a sheet's rank, or a flat skill), up to its `up_to`, and with `teach_skill` set (the Reach: teaching) only
-# with rank 1 or more in that too. The `price`: `water` from the student's own water, any other key a stack of that kind
-# the student holds (ember), handed to the teacher. `every_days` keeps a teacher to one lesson a student in that many
+# the skill (a sheet's rank, or a flat skill), up to its `up_to`, and with `teach_skill` set (a world's teaching skill)
+# only with rank 1 or more in that too. The `price`: a key the student's own state holds as a number is paid from it
+# (own_store), any other key in a stack of that kind the student holds, handed to the teacher. `every_days` keeps a teacher to one lesson a student in that many
 # world days. Only a body with a sheet trains.
 
 def lesson(ctx):
@@ -57,9 +57,9 @@ def check(ctx):
         return t.name + " will teach you again in a later day"
     price = plan.get("price") or {}
     for k, n in price.items():
-        if k == "water":
-            if int(me.state.water or 0) < int(n):
-                return "the lesson costs " + str(n) + " water and you have " + str(int(me.state.water or 0))
+        if own_store(me, k):
+            if int(me.state.get(k) or 0) < int(n):
+                return "the lesson costs " + str(n) + " " + k + " and you have " + str(int(me.state.get(k) or 0))
         else:
             have = 0
             for it in me.children():
@@ -69,11 +69,17 @@ def check(ctx):
                 return "the lesson costs " + str(n) + " " + k + " and you hold " + str(have)
     return True
 
+def own_store(me, k):
+    # a price the body pays out of its own state: a key it holds as a number (water, where a world keeps it);
+    # any other key is paid in things of that kind
+    v = me.state.get(k)
+    return v is not None and not isinstance(v, bool) and (isinstance(v, int) or isinstance(v, float))
+
 def pay(ctx, me, t, price):
     paid = {}
     for k, n in price.items():
-        if k == "water":
-            ctx.patch(me, {"water": int(me.state.water or 0) - int(n)})
+        if own_store(me, k):
+            ctx.patch(me, {k: int(me.state.get(k) or 0) - int(n)})
         else:
             left = int(n)
             for it in me.children():

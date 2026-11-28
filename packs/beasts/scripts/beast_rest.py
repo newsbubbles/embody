@@ -26,7 +26,7 @@ def tick(ctx):
     changes["hp"] = v
     if v > mx // 2 and st.wounded:
         changes["wounded"] = False
-    rose = bool(st.down and st.downed_by != "thirst" and v >= 2)
+    rose = bool(st.down and rest_lifts(b) and v >= 2)
     if rose:
         changes["down"] = False
     ctx.patch(b, changes)

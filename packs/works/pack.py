@@ -26,8 +26,8 @@ binds nothing on its people. Every verb is done to the plan or to the works, by 
   leader), volunteered (anyone takes an open role by working). A mind is never assigned or hired: it works by
   choosing to.
 - the labour routine is the project's tick, every ten world minutes: the crew nobody plays walks in from one step
-  away in working hours and home after, works while it is there and nothing stops it, and gets thirsty doing it
-  (a point of water every two hours worked). Someone a mind or a player holds works by `work`: an hour each, counted
+  away in working hours and home after, works while it is there and nothing stops it, and pays for it in the world's
+  needs (the needs pack: `unfit` and `charge` for "works", every two hours worked; nothing by default). Someone a mind or a player holds works by `work`: an hour each, counted
   when the hour is out, nothing if they leave or the materials are gone by then.
 - when the last stage stands (and has settled) the thing is spawned at the site with provenance {how: built, by:
   the hands, patron, plan}; the hands, the patron and everyone at the site remember it; the plan is marked `built`
@@ -40,6 +40,7 @@ each guard at work). Every refusal says what to do instead.
 """
 
 PACK = {"name": "works", "description": "Blueprints as things in the world, and works that take materials, hands and time to build them, where anyone can help or stop them."}
+REQUIRES = ["needs"]  # what a body's needs cost and allow, filled by a world (packs/needs)
 
 # What the engine reads back from this pack (world.PACK_DECLARES): the chronicle's news kinds.
 CHRONICLE_NEWS = ["works_done", "stage_done"]

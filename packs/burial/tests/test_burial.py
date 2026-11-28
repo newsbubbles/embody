@@ -46,7 +46,7 @@ def populate(s):
 
 @pytest.fixture
 def hamlet(tmp_path):
-    for p in ("village", "d20", "burial"):
+    for p in ("village", "d20", "burial", "needs"):
         shutil.copytree(REPO / "packs" / p, tmp_path / "packs" / p, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     (tmp_path / "worlds" / "hamlet").mkdir(parents=True)
     (tmp_path / "worlds" / "hamlet" / "build.py").write_text(BUILD, encoding="utf-8")
@@ -124,7 +124,7 @@ def test_bury_only_on_a_burial_ground_with_words_and_a_marker(hamlet):
     with pytest.raises(Rejected):
         ada.act("bury", "Cara")  # alive
     ada.act("bury", "Bel", {"words": "He kept the lane swept.", "marker": "Cairn stone"})
-    assert st(gm, "Ada")["water"] == 8
+    assert st(gm, "Ada")["water"] == 10  # a dig costs what a world's own needs charge; the engine's charge nothing
     gm.clock(step=DIG)
     grave = [g for g in gm.find(type="grave")][0]
     g = st(gm, grave["id"])

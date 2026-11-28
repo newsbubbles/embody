@@ -52,7 +52,7 @@ def populate(s):
 
 @pytest.fixture
 def yard(tmp_path):
-    for p in ("village", "works"):
+    for p in ("village", "works", "needs"):
         shutil.copytree(REPO / "packs" / p, tmp_path / "packs" / p, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     (tmp_path / "worlds" / "yard").mkdir(parents=True)
     (tmp_path / "worlds" / "yard" / "build.py").write_text(BUILD, encoding="utf-8")

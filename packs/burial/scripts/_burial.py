@@ -147,12 +147,7 @@ def look(ctx, g):
 def digging_wrong(ctx, me):
     if me.state.down:
         return "you are down"
-    w = int(setting(ctx, "water", 2))
-    if w > 0 and me.state.water is not None and int(me.state.water) < w:
-        return "you are too dry to dig: drink first (digging takes " + str(w) + " water)"
-    return None
+    return unfit(ctx, me, "dig")  # what the world's needs ask of a dig (the needs pack: nothing by default)
 
-def spend_water(ctx, me):
-    w = int(setting(ctx, "water", 2))
-    if w > 0 and me.state.water is not None:
-        ctx.patch(me, {"water": int(me.state.water) - w})
+def spend_toil(ctx, me):
+    charge(ctx, me, "dig")  # what a dig costs the body, in the world's needs

@@ -65,7 +65,7 @@ def populate(s):
 
 @pytest.fixture
 def camp(tmp_path):
-    for p in ("village", "d20", "jobs"):
+    for p in ("village", "d20", "jobs", "needs"):
         shutil.copytree(REPO / "packs" / p, tmp_path / "packs" / p, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     (tmp_path / "worlds" / "camp").mkdir(parents=True)
     (tmp_path / "worlds" / "camp" / "build.py").write_text(BUILD, encoding="utf-8")

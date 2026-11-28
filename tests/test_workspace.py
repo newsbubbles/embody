@@ -218,7 +218,7 @@ def test_a_pack_installs_the_packs_it_requires_first_and_each_once(tmp_path):
 def test_the_hosted_world_loads_by_id_the_samples_by_path_and_the_legacy_single_file_world_still_loads(tmp_path):
     # a hosted world is a folder under the workspace's worlds/: the fixture world, copied into a workspace of its own
     # with the packs it requires, as an owner's workspace would hold it
-    for p in ("d20", "village", "vehicles", "beasts"):
+    for p in ("d20", "village", "vehicles", "beasts", "needs"):
         shutil.copytree(REPO / "packs" / p, tmp_path / "packs" / p, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     (tmp_path / "packs" / "__init__.py").write_text("", encoding="utf-8")
     shutil.copytree(OUTPOST, tmp_path / "worlds" / "outpost", ignore=shutil.ignore_patterns("__pycache__", ".git"))
@@ -246,7 +246,7 @@ def test_the_hosted_world_loads_by_id_the_samples_by_path_and_the_legacy_single_
 
 def test_a_pack_declares_its_own_mechanics_and_the_core_names_none(tmp_path):
     # 2026-11-22: the core named d20's thirst, factions and chronicle kinds for every world; now each pack declares them
-    for p in ("d20", "village", "vehicles", "beasts"):
+    for p in ("d20", "village", "vehicles", "beasts", "needs"):
         shutil.copytree(REPO / "packs" / p, tmp_path / "packs" / p, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     (tmp_path / "packs" / "__init__.py").write_text("", encoding="utf-8")
     shutil.copytree(OUTPOST, tmp_path / "worlds" / "outpost", ignore=shutil.ignore_patterns("__pycache__", ".git"))

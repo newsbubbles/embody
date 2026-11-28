@@ -10,10 +10,11 @@ from embody.cli import load_world
 from embody.ops import AUTHOR, Engine, Rejected
 
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").exists())
+OWN = Path(__file__).resolve().parents[1].parent  # the outpost's own packs: water, and its needs
 
 BUILD = '''
 WORLD = {"id": "hold", "name": "Hold", "seed": 5, "description": "A hold with jars, a cask and a well outside.",
-         "requires": ["d20", "village"]}
+         "requires": ["d20", "water", "village"]}
 
 from packs.d20.pack import install_rules
 
@@ -43,10 +44,12 @@ def populate(s):
 
 @pytest.fixture
 def hold(tmp_path):
-    for p in ("village", "d20"):
+    for p in ("village", "d20", "needs"):
         shutil.copytree(REPO / "packs" / p, tmp_path / "packs" / p, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    for p in ("water", "needs"):
+        shutil.copytree(OWN / p, tmp_path / "worlds" / "hold" / "packs" / p, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     (tmp_path / "packs" / "__init__.py").write_text("", encoding="utf-8")
-    (tmp_path / "worlds" / "hold").mkdir(parents=True)
+    (tmp_path / "worlds" / "hold").mkdir(parents=True, exist_ok=True)
     (tmp_path / "worlds" / "hold" / "build.py").write_text(BUILD, encoding="utf-8")
     eng = Engine(workspace=tmp_path, record=False)
     gm = eng.session("gm", capabilities=[AUTHOR])

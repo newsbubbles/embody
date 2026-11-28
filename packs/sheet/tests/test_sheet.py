@@ -52,7 +52,7 @@ def apply(ctx):
 
 @pytest.fixture
 def drill(tmp_path):
-    for p in ("village", "d20", "sheet"):
+    for p in ("village", "d20", "sheet", "needs"):
         shutil.copytree(REPO / "packs" / p, tmp_path / "packs" / p, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     (tmp_path / "packs" / "__init__.py").write_text("", encoding="utf-8")
     world = tmp_path / "worlds" / "drill"
@@ -86,7 +86,7 @@ def test_a_converted_body_rolls_the_bonus_it_rolled_before(drill):
     gm.patch("Ada", {"sheet": to_sheet(gm.inspect("Ada")["state"])})
     assert {k: mod(ada, k) for k in SKILLS} == before
     gm.patch("Ada", {"wounded": True, "thirsty": True})
-    assert mod(ada, "blade") == before["blade"] - 4
+    assert mod(ada, "blade") == before["blade"] - 2  # the wound's; what thirst costs a roll is a world's own needs
     gm.patch("Ada", {"wounded": False, "thirsty": False})
     # a sheet of its own: force 16 (+3) and poise 13 (+1) average to +2 for a blade, and the rank adds whole
     gm.patch("Ada", {"sheet": {"attributes": {"force": 16, "poise": 13}, "skills": {"blade": 6}}}, replace=True)

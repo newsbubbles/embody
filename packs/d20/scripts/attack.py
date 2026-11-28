@@ -9,7 +9,7 @@ def check(ctx):
     if me.dead:
         return "the dead do not fight"
     if me.down:
-        return "you are down: yield, drink or crawl"
+        return "you are down: " + down_ways()
     if t.state.dead:
         return "they are dead"
     if t.state.down:

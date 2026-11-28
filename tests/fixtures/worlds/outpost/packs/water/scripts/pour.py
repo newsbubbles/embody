@@ -1,4 +1,5 @@
 use("common")
+use("water")
 def vessel(it):
     # something that holds a count of water: a skin (capacity), or a jar, cask or cistern (water_source with left)
     return it is not None and it.state.left is not None and (it.state.capacity is not None or bool(it.state.water_source))
