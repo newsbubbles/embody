@@ -1169,11 +1169,6 @@
     "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
     "sample": "chance, choice, randint, random, roll, shuffle"
   },
-  "src/embody/world.py:fda6a088dd": {
-    "kind": "contract",
-    "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
-    "sample": "act, acted_at, actor, bulk, children, chmod, chown, clear_rule, count, day_seconds, destroy, distance, edges, embodied, "
-  },
   "src/embody/world.py:5d53c4f6f5": {
     "kind": "debt",
     "why": "world content in the core (audit items 13-14): a pack's or a world's state keys (gift_book, gift_uses), to be read from declared data",
@@ -1353,5 +1348,10 @@
     "kind": "contract",
     "why": "the engine's own refusal event kinds a part's hand reads in history",
     "sample": "act_refused, program_refused"
+  },
+  "src/embody/world.py:b4e385cd95": {
+    "kind": "contract",
+    "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
+    "sample": "act, acted_at, actor, bulk, children, chmod, chown, clear_rule, count, day_seconds, destroy, distance, edges, embodied, "
   }
 }

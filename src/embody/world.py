@@ -353,6 +353,30 @@ def _ev(world: "World", x: Any) -> Any:
     return x
 
 
+# Code someone supplied, run by ctx.run_pure: its size, its fuel a call and a run, and the most its answer may be
+PURE_SOURCE, PURE_FUEL, PURE_FUEL_RUN, PURE_ANSWER = 20_000, 50_000, 200_000, 20_000
+
+
+def _pure_fail(reason: str, hint: str | None, line: int | None = None) -> dict[str, Any]:
+    return {"ok": False, "reason": reason, "hint": hint, "line": line}
+
+
+def _plain(x: Any, depth: int = 0) -> Any:
+    """A copy of x as plain data (None, bool, int, float, str, and lists, tuples, sets and str-keyed dicts of them), or
+    ValueError naming what it is not: nothing that reaches the world crosses into supplied code, nor back out of it."""
+    if depth > 32:
+        raise ValueError("data nested deeper than 32")
+    if x is None or isinstance(x, (bool, int, float, str)):
+        return x
+    if isinstance(x, (list, tuple, set)):
+        return [_plain(v, depth + 1) for v in x]
+    if isinstance(x, dict):
+        if not all(isinstance(k, str) for k in x):
+            raise ValueError("a dict with keys that are not strings")
+        return {k: _plain(v, depth + 1) for k, v in x.items()}
+    raise ValueError(f"a {type(x).__name__}")
+
+
 class Ctx(ScriptObject):
     """What a script sees. Its methods are the op table."""
 
@@ -362,7 +386,7 @@ class Ctx(ScriptObject):
         "patch", "spawn", "move", "set_pos", "destroy", "link", "unlink", "relate", "unrelate",
         "emit", "say", "gesture", "witnesses", "schedule", "act", "reject", "stop", "log", "set_rule", "clear_rule", "knows_way", "ways", "day_seconds", "offer_seat", "withdraw_seat", "move_seat", "strike_wait", "mark_strike", "embodied", "acted_at", "event_at", "quiet", "locked", "shut", "remember",
         "count", "split", "merge", "transfer", "bulk", "load", "may", "member", "chmod", "chown", "rename",
-        "may_write_sheet", "named_entry", "mark", "unmark", "regrow", "step", "leak",
+        "may_write_sheet", "named_entry", "mark", "unmark", "regrow", "step", "leak", "run_pure",
     )
 
     def __init__(self, world: "World", *, actor: str | None, target: str | None, owner: str | None,
@@ -576,6 +600,47 @@ class Ctx(ScriptObject):
 
     def distance(self, a: Any, b: Any) -> float | None:
         return self._w.distance(_ev(self._w, a), _ev(self._w, b))
+
+    def run_pure(self, source: Any, args: Any = None, fn: Any = "main", fuel: Any = PURE_FUEL) -> dict[str, Any]:
+        """Run code someone supplied (an actor's own, from a verb's params) as a pure function: `fn` in `source` gets
+        `args` (a list of plain data: numbers, strings, lists, dicts) and nothing else, no ctx, so it reads and writes
+        nothing in the world and says nothing. The world's own self-verbs build on it: a body that reckons, a slate
+        that runs what is written on it. What the code is given is the world's to choose. Returns {"ok": True,
+        "value": what it returned} or {"ok": False, "reason", "hint", "line"} when the code fails, runs out of fuel or
+        returns something that is not plain data, so the verb can tell the actor. `fuel` is at most PURE_FUEL a call
+        and PURE_FUEL_RUN for every such call in one run of the calling script."""
+        if not isinstance(source, str) or not source.strip():
+            return _pure_fail("the code is empty", "write def main(...) and what it returns")
+        if len(source) > PURE_SOURCE:
+            return _pure_fail(f"the code is {len(source)} characters, more than {PURE_SOURCE}", "say it shorter")
+        try:
+            data = [_plain(a) for a in (args if isinstance(args, (list, tuple)) else [] if args is None else [args])]
+        except ValueError as why:
+            raise Rejected(f"run_pure takes plain data, not {why}",
+                           hint="build it: [{'hp': ctx.self.state.hp}, ctx.params.get('n')], never a view") from None
+        left = getattr(self, "_pure_left", PURE_FUEL_RUN)
+        want = max(1, min(int(fuel) if isinstance(fuel, (int, float)) and not isinstance(fuel, bool) else PURE_FUEL,
+                          PURE_FUEL, left))
+        if left <= 0:
+            return _pure_fail(f"this run has spent all {PURE_FUEL_RUN} of its fuel for supplied code",
+                              "run less of it, or in another act")
+        self._pure_left = left - want
+        try:
+            s = Script(source, name="supplied", keep=False)
+            if not s.has(str(fn)):
+                return _pure_fail(f"the code defines no {fn}()", f"def {fn}(...): return what you worked out")
+            value = s.call(str(fn), data, fuel=want)
+        except ScriptError as e:
+            return _pure_fail(e.reason, e.hint, e.line)
+        except RecursionError:
+            return _pure_fail("the code calls itself too deep", "loop instead of calling a function from itself")
+        try:
+            value = _plain(value)
+        except ValueError as why:
+            return _pure_fail(f"the code returned {why}, not plain data", "return numbers, strings, lists and dicts")
+        if len(json.dumps(value, default=str)) > PURE_ANSWER:
+            return _pure_fail(f"the answer is longer than {PURE_ANSWER} characters", "return less")
+        return {"ok": True, "value": value}
 
     def leak(self, text: Any) -> str | None:
         """What in a line someone writes into the world gives the table away (an entity id of this world, a tool call),

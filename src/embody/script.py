@@ -153,7 +153,7 @@ class Script:
     """A parsed, validated script. Call its top-level functions with `call`."""
     limits: "dict | None" = None  # a limited grant's reach, from its first line (world.limits_of)
 
-    def __init__(self, source: str, name: str = "<script>"):
+    def __init__(self, source: str, name: str = "<script>", keep: bool = True):
         self.name = name
         self.source = source
         hit = _CHECKED.get(source)
@@ -168,6 +168,8 @@ class Script:
         self.functions: dict[str, ast.FunctionDef] = {}
         self.constants: dict[str, Any] = {}
         self._validate()
+        if not keep:
+            return  # one-off code someone supplied (ctx.run_pure): checked, never kept, so it evicts no world script
         with _CHECKED_LOCK:
             while len(_CHECKED) >= _CHECKED_MAX:
                 _CHECKED.pop(next(iter(_CHECKED)))
