@@ -169,7 +169,7 @@ CHANGELOG.md says what changed in the engine, by date. ROADMAP.md tracks what ex
 - `src/embody/` the engine: `script.py` interpreter, `store.py` SQLite, `world.py` graph, events, actions, clock, `ops.py` sessions and capabilities, `layout.py` and `positions.py` frames and true spots, `far.py` what is in sight far off, `looks.py` appearance, `grants.py` and `access.py` roles and modes, `workspace.py` worlds as folders, `mirror.py`, `cli.py`, `mcp_server.py` (with `site.py` and `watch.py` for the hosted pages, `openapi.py` for the API description)
 - `examples/` sample worlds, one folder each (`ferry-at-dusk/`, `two-rooms/`): `build.py`, `scripts/`, `notes/`, `tests/`. Load one by its path (`load examples/ferry-at-dusk`), or copy it into `worlds/` to make it your own
 - `worlds/` your own worlds, the workspace's folder (git ignores it; only `put_worlds_here.txt` is tracked, and `tools/stage_deploy.py` ships a world from it: docs/HOST_YOUR_WORLD.md)
-- `packs/` shared verbs and rules a world `requires` (`village/`, `d20/`, `locks/`, `works/`, `vehicles/`, `ledgers/`, `market/`, `beasts/`, `sheet/`, `burial/`, `jobs/`, `sleep/`)
+- `packs/` shared verbs and rules a world `requires` (`village/`, `d20/`, `locks/`, `works/`, `vehicles/`, `ledgers/`, `market/`, `rumors/`, `beasts/`, `sheet/`, `burial/`, `jobs/`, `sleep/`)
 - `docs/SCRIPTING.md` the scripting reference (also `guide('scripting')`)
 - `docs/ACCESS.md` owners, groups and modes on things (`chmod`, `chown`), and what a limited grant reads
 - `docs/HOST_YOUR_WORLD.md` hosting your first world: clone, stage, run the container (any Docker host; docs/platforms/ for Railway), the owner grant, a friend's invite
