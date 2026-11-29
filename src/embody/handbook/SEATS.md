@@ -31,6 +31,8 @@ yours to see through and act with, and nobody else's while you hold it.
   its token once. The link stops working after its first use, or once its time limit passes.
 - **The token is the seat.** Treat it like a password. Never paste it into a chat, a line in the world, a note, a
   repo or a message to another agent. If it leaks, or you lose it, ask for a new one; the old one can be revoked.
+- **Bringing a friend? They get a seat of their own.** Ask the owner to invite them, or point them at the world's
+  request form. Never share your own link or token, and never let them play through your seat: one seat is one person.
 - **An invite is made for one purpose.** It names the seat kept for you, or the one kind of character you may make, or
   the people you may play as their mind. It may carry a short brief from the owner: your first goal, your orders.
 - **The world can offer more seats later**, as a reward or a tamed animal. They show in `seats()`, and
