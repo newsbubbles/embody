@@ -6,6 +6,8 @@ answers built on the server from the world as it is.
   GET /now.json          the clock, the day's phases, and counts (bodies held, people, open seats): no names, no places
                          (/reach.json is the same feed by its first world's name, kept for pages already out)
   POST /seat-request     someone asking for a seat; kept in a file beside the database for the owner's `requests()`
+  GET /chronicle.xml     the published days as RSS 2.0, newest first, for a world whose meta sets `public_rss`;
+                         otherwise the page folder's own chronicle.xml, if it has one
 
 The two feeds answer only for a world whose meta says `public_feed: true`, so a site folder alone never makes a world's
 log public. The page is plain files; a path that names a hidden file or climbs out of the folder is nobody's."""
@@ -13,10 +15,13 @@ log public. The page is plain files; a path that names a hidden file or climbs o
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import mimetypes
+import re
 import time
 from datetime import datetime, timezone
+from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote
@@ -28,11 +33,13 @@ QUIET_KINDS = {"patched", "spawned", "destroyed", "linked", "unlinked", "related
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".json": "application/json", ".svg": "image/svg+xml", ".mp4": "video/mp4", ".vtt": "text/vtt; charset=utf-8",
          ".woff2": "font/woff2", ".woff": "font/woff", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
-         ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".ico": "image/x-icon"}
+         ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".ico": "image/x-icon",
+         ".xml": "application/xml; charset=utf-8"}
 CHUNK = 256 * 1024
 LIMITS = {"name": 60, "contact": 120, "why": 400}
 PER_ADDRESS = (3, 3600.0)       # requests one address may send in this many seconds
 PER_DAY = 200                   # requests the door takes in a day, from everyone
+RSS_ITEMS = 20                  # days the RSS feed carries, newest first
 
 
 def _headers(scope: dict[str, Any]) -> dict[bytes, bytes]:
@@ -79,6 +86,13 @@ class Site:
                 return False
             await _send(send, 200, body, "application/json", extra=((b"cache-control", b"no-store"),), head=head)
             return True
+        if path == "/chronicle.xml":
+            host = _headers(scope).get(b"host", b"").decode("latin-1").strip()
+            body = await self._feed(path, host)
+            if body is not None:
+                await _send(send, 200, body, "application/rss+xml; charset=utf-8",
+                            extra=((b"cache-control", b"no-store"),), head=head)
+                return True  # else the page folder's own file, below, the way a world with no public_rss has it
         f = self._file(path)
         if f is None:
             if path == "/robots.txt" and self.root is not None:
@@ -148,23 +162,26 @@ class Site:
 
     # ---- the feeds -------------------------------------------------------------------------------------------
 
-    async def _feed(self, path: str) -> bytes | None:
+    async def _feed(self, path: str, host: str = "") -> bytes | None:
         """Built under the engine's lock, kept a few seconds, so a crowd on the page costs what one visitor does."""
         ttl = 5.0 if path == "/now.json" else 30.0
-        hit = self._cache.get(path)
+        key = path + "|" + host
+        hit = self._cache.get(key)
         now = time.monotonic()
         if hit and now - hit[0] < ttl:
             return hit[1]
 
         def build() -> Any:
             with self.engine.lock:
+                if path == "/chronicle.xml":
+                    return self.rss(host)
                 return self.reach() if path == "/now.json" else self.chronicle()
 
         out = await asyncio.to_thread(build)
         if out is None:
             return None
-        body = json.dumps(out, ensure_ascii=False).encode("utf-8")
-        self._cache[path] = (now, body)
+        body = out if isinstance(out, bytes) else json.dumps(out, ensure_ascii=False).encode("utf-8")
+        self._cache[key] = (now, body)
         return body
 
     def _world(self) -> Any:
@@ -210,16 +227,111 @@ class Site:
                 told.add(text)
                 entries.append({"day": int(float(r["t"]) // day) + 1, "kind": r["kind"], "text": text, "t": round(float(r["t"]))})
         phases = self._phases(w, day)
+        days = self._told(w)
+        return {"now": {"day": int(w.t // day) + 1, "phase": self._phase_now(phases, w.t, day)}, "entries": entries,
+                "days": [{k: v for k, v in days[d].items() if k != "wall"} for d in sorted(days)]}
+
+    @staticmethod
+    def _told(w: Any) -> dict[int, dict[str, Any]]:
+        """The published days by number, each in its last telling, with `wall`: the real time it was first told (None
+        for a day told before the engine kept it), which a later telling never moves."""
         days: dict[int, dict[str, Any]] = {}
+        first: dict[int, float] = {}
         for r in w.store.query("event", "world_id=? AND kind='chronicled'", (w.id,), order="seq"):
             p = r.get("payload") or {}
             d = int(p.get("day") or 0)
             if p.get("text"):
-                days[d] = {"day": d, "title": p.get("title"), "text": str(p["text"]), "t": round(float(r["t"]))}
+                if p.get("wall") is not None and d not in first:
+                    first[d] = float(p["wall"])
+                days[d] = {"day": d, "title": p.get("title"), "text": str(p["text"]), "t": round(float(r["t"])),
+                           "wall": first.get(d)}
             else:
                 days.pop(d, None)  # withdrawn
-        return {"now": {"day": int(w.t // day) + 1, "phase": self._phase_now(phases, w.t, day)}, "entries": entries,
-                "days": [days[d] for d in sorted(days)]}
+        return days
+
+    def rss(self, host: str = "") -> bytes | None:
+        """The published days as RSS 2.0, newest first, the latest RSS_ITEMS, for a world whose meta sets
+        `public_rss` {title, description, link, day_link, self, language, item_title}; None (the page folder's own
+        file answers) for any other, or while no day is told. Every name and address is the world's: `link` is the
+        page (default the host's root), `day_link` a day's address with {day} (default the page's #day-{day}) and its
+        guid too, so a reader never sees a day twice; `item_title` a day's title with {day} and {title} (default the
+        title, else the day's number). A day's date is when it was first told in real time, else the date the page
+        folder's own feed already gave it, else worked out from the clock; it never moves, and no two days share a
+        minute."""
+        w = self._world()
+        cfg = w.meta().get("public_rss") if w is not None else None
+        if not isinstance(cfg, dict):
+            return None
+        days = self._told(w)
+        if not days:
+            return None
+        from . import prose
+        base = str(cfg.get("link") or (("https://" + host + "/") if host else "/"))
+        page = base.split("#")[0]
+        day_link = str(cfg.get("day_link") or (page + "#day-{day}"))
+        own = str(cfg.get("self") or (page.rstrip("/") + "/chronicle.xml"))
+        known = self._dates_on_file()
+        rate = float(w.clock().get("rate") or 0)
+        now = float(w.wall())
+        items = []
+        for d in sorted(days):
+            x = days[d]
+            link = day_link.replace("{day}", str(d))
+            when = x["wall"]
+            if when is None:
+                when = known.get(link)
+            if when is None:
+                when = now - ((w.t - x["t"]) / rate if rate > 0 else 0.0)
+            items.append({"day": d, "title": x["title"], "text": x["text"], "link": link, "when": float(when) // 60 * 60})
+        for a, b in zip(items, items[1:]):
+            if b["when"] <= a["when"]:
+                b["when"] = a["when"] + 60  # a reader that sorts by date keeps the days in their order
+        items = list(reversed(items))[:RSS_ITEMS]
+        title_of = str(cfg.get("item_title") or "{title}")
+
+        def esc(text: Any) -> str:
+            return html.escape(str(text), quote=False)
+
+        def stamp(t: float) -> str:
+            return format_datetime(datetime.fromtimestamp(t, timezone.utc), usegmt=True)
+
+        out = ['<?xml version="1.0" encoding="UTF-8"?>', '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+               "<channel>", f"  <title>{esc(cfg.get('title') or w.name)}</title>", f"  <link>{esc(base)}</link>",
+               f"  <description>{esc(cfg.get('description') or cfg.get('title') or w.name)}</description>"]
+        if cfg.get("language"):
+            out.append(f"  <language>{esc(cfg['language'])}</language>")
+        out.append(f"  <lastBuildDate>{stamp(items[0]['when'])}</lastBuildDate>")
+        out.append(f'  <atom:link href="{html.escape(own)}" rel="self" type="application/rss+xml"/>')
+        for it in items:
+            named = prose.plain(it["title"]) if it["title"] else ""
+            line = title_of.replace("{day}", str(it["day"])).replace("{title}", named or str(it["day"]))
+            out += ["  <item>", f"    <title>{esc(line)}</title>", f"    <link>{esc(it['link'])}</link>",
+                    f'    <guid isPermaLink="true">{esc(it["link"])}</guid>', f"    <pubDate>{stamp(it['when'])}</pubDate>",
+                    f"    <description>{esc(prose.html(it['text'], head=3))}</description>", "  </item>"]
+        out += ["</channel>", "</rss>", ""]
+        # plain ASCII, the rest as character references: it reads the same whatever a reader assumes of its encoding
+        return "".join(c if ord(c) < 128 else f"&#{ord(c)};" for c in chr(10).join(out)).encode("ascii")
+
+    def _dates_on_file(self) -> dict[str, float]:
+        """The date each item in the page folder's own chronicle.xml already carries, by guid: a day a reader has seen
+        keeps the date it was given."""
+        f = self._file("/chronicle.xml")
+        if f is None:
+            return {}
+        try:
+            raw = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return {}
+        found: dict[str, float] = {}
+        for block in re.findall(r"<item>(.*?)</item>", raw, re.S):
+            guid = re.search(r"<guid[^>]*>(.*?)</guid>", block, re.S)
+            date = re.search(r"<pubDate>(.*?)</pubDate>", block, re.S)
+            if guid and date:
+                try:
+                    found[html.unescape(guid.group(1).strip())] = parsedate_to_datetime(date.group(1).strip()).timestamp()
+                except (TypeError, ValueError):
+                    pass
+        return found
 
     @staticmethod
     def _open(w: Any, meta: dict[str, Any]) -> Any:

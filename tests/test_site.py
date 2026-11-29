@@ -186,3 +186,80 @@ def test_the_chronicle_feed_tells_only_what_happened_in_the_open():
     w.emit("scene", target=inner, payload={"text": "The vault stands open to the hall."})
     assert "Deep in the vault a lamp is lit." not in [e["text"] for e in site.chronicle()["entries"]]
     assert "The vault stands open to the hall." in [e["text"] for e in site.chronicle()["entries"]]
+
+
+def _days(eng, w, gm, n):
+    """n published days, a world day apart, each told at a real minute the test sets."""
+    for d in range(1, n + 1):
+        if d > 1:
+            w.step(86400)
+        eng.wall = lambda d=d: 1_800_000_000.0 + d * 3600 + 17
+        gm.publish_chronicle(d, f"Day {d} told.\n\n**Bold** and *lean* été.\n\n- one\n- two", title=f"The *{d}th*")
+
+
+def test_the_rss_feed_is_the_worlds_own_and_its_dates_never_move(tmp_path):
+    from embody.site import Site
+    eng, w, i = engine_with_two_rooms()
+    gm = owner(eng)
+    root = tmp_path / "site"
+    root.mkdir()
+    site = Site(eng, w.id, root=root)
+    w.set_meta({"public_feed": True})
+    _days(eng, w, gm, 3)
+    assert site.rss("pit.test") is None  # no public_rss: the page folder's own file answers, as before
+    w.set_meta({"public_rss": {"title": "The Pit: news", "link": "https://pit.test/#news", "item_title": "Day {day}: {title}"}})
+    xml = site.rss("ignored.test").decode("ascii")
+    assert "<title>The Pit: news</title>" in xml and "<link>https://pit.test/#news</link>" in xml
+    assert 'atom:link href="https://pit.test/chronicle.xml"' in xml
+    assert xml.index("Day 3: The 3th") < xml.index("Day 2: The 2th") < xml.index("Day 1: The 1th")  # newest first
+    assert "<guid isPermaLink=\"true\">https://pit.test/#day-2</guid>" in xml
+    assert "&lt;strong&gt;Bold&lt;/strong&gt;" in xml and "&lt;li&gt;two&lt;/li&gt;" in xml
+    assert "&#233;t&#233;" in xml and "<language>" not in xml  # ASCII, and no language the world did not name
+    first = [line for line in xml.splitlines() if "<pubDate>" in line]
+    assert first[2] == "    <pubDate>Fri, 15 Jan 2027 09:00:00 GMT</pubDate>"  # day 1, told at its real minute
+    eng.wall = lambda: 1_900_000_000.0
+    gm.publish_chronicle(1, "Day 1 told again.", title="One")
+    site._cache.clear()
+    again = site.rss("pit.test").decode("ascii")
+    assert [line for line in again.splitlines() if "<pubDate>" in line] == first  # a new telling never moves the date
+    assert "Day 1 told again." in again
+
+
+def test_a_day_told_before_dates_were_kept_keeps_the_one_its_page_gave_it(tmp_path):
+    from embody.site import Site
+    eng, w, i = engine_with_two_rooms()
+    gm = owner(eng)
+    root = tmp_path / "site"
+    root.mkdir()
+    (root / "chronicle.xml").write_text(
+        '<rss><channel><item><guid isPermaLink="true">https://pit.test/#day-1</guid>'
+        "<pubDate>Sun, 29 Nov 2026 09:55:00 GMT</pubDate></item></channel></rss>", encoding="utf-8")
+    w.set_meta({"public_feed": True, "public_rss": {"link": "https://pit.test/"}})
+    w.emit("chronicled", target=w.root_id, reach=0, payload={"day": 1, "title": None, "text": "Old."})  # no wall
+    w.step(86400)
+    w.emit("chronicled", target=w.root_id, reach=0, payload={"day": 2, "title": None, "text": "Older still, same minute."})
+    xml = Site(eng, w.id, root=root).rss("pit.test").decode("ascii")
+    dates = [line.strip() for line in xml.splitlines() if "<pubDate>" in line]
+    assert dates[1] == "<pubDate>Sun, 29 Nov 2026 09:55:00 GMT</pubDate>"
+    assert dates[0] != dates[1] and "<title>2</title>" in xml  # no title: the day's number
+
+
+def test_the_door_serves_chronicle_xml_built_or_the_folders_file(tmp_path):
+    eng, w, i = engine_with_two_rooms()
+    root = tmp_path / "site"
+    root.mkdir()
+    (root / "chronicle.xml").write_text("<rss>on file</rss>", encoding="utf-8")
+    gm, server, t, base = _serve(eng, w, tmp_path, site_root=root)
+    try:
+        status, h, body = _call(base + "/chronicle.xml")
+        assert status == 200 and body == b"<rss>on file</rss>" and h["content-type"].startswith("application/xml")
+        w.set_meta({"public_feed": True, "public_rss": {"title": "The Pit"}})
+        status, h, body = _call(base + "/chronicle.xml")
+        assert body == b"<rss>on file</rss>"  # nothing told yet: the file, never an empty feed
+        gm.publish_chronicle(1, "It began.", title="One")
+        status, h, body = _call(base + "/chronicle.xml")
+        assert status == 200 and h["content-type"] == "application/rss+xml; charset=utf-8" and b"It began." in body
+        assert h["cache-control"] == "no-store" and b"<link>https://127.0.0.1:" in body
+    finally:
+        server.should_exit = True
+        t.join(timeout=5)

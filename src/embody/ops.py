@@ -3840,7 +3840,8 @@ class Session:
             raise Rejected(f"day {day} has nothing published to withdraw", hint="publish_chronicle(day, text)")
         self._record("publish_chronicle", day=day, title=title, chars=len(text))
         ev = w.emit("chronicled", actor=self._actor_or_none(), target=w.root_id, reach=0,
-                    payload={"day": day, "title": str(title) if title else None, "text": text})
+                    payload={"day": day, "title": str(title) if title else None, "text": text,
+                             "wall": w.wall()})  # when it was told in real time: the RSS item's date, which never moves
         public = bool(w.meta().get("public_feed"))
         return {"ok": True, "day": day, "seq": ev["seq"], "withdrawn": not text, "public": public,
                 "hint": "on /chronicle.json under days within 30 seconds (the feed keeps that long)" if public else
