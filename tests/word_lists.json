@@ -844,10 +844,10 @@
     "why": "layout keys and frame names",
     "sample": "grid, own"
   },
-  "src/embody/script.py:a54f772b12": {
+  "src/embody/script.py:cfb0f8e13b": {
     "kind": "contract",
     "why": "the script subset's allowed methods and builtins (Python's own names)",
-    "sample": "capitalize, count, endswith, find, format, isalnum, isalpha, isdigit, isspace, join, lower, lstrip, partition, removepre"
+    "sample": "capitalize, count, endswith, find, format, isalnum, isalpha, isdigit, islower, isspace, isupper, join, lower, lstrip, pa"
   },
   "src/embody/script.py:fb915e190e": {
     "kind": "contract",
@@ -1299,10 +1299,20 @@
     "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
     "sample": "act_refused, hand, program_refused, regrouped"
   },
-  "src/embody/world.py:4e579cd694": {
+  "src/embody/world.py:39ec41a41f": {
     "kind": "contract",
     "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
-    "sample": "brief, cooldowns, goals, idle_orders, memory, policy"
+    "sample": "brief, cooldowns, goals, idle_orders, memory, policy, say_map"
+  },
+  "src/embody/world.py:9db2187cc2": {
+    "kind": "contract",
+    "why": "the levels of a say map rule (the root's say_map, a core key): turn the line back, or let it through with a note",
+    "sample": "note, reject"
+  },
+  "src/embody/world.py:74ba4befdd": {
+    "kind": "contract",
+    "why": "the two keys of a say map's applies_to: the seat roles it holds and the world's parts it holds",
+    "sample": "parts, roles"
   },
   "src/embody/world.py:13189b8d14": {
     "kind": "contract",

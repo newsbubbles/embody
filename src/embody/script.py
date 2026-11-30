@@ -93,7 +93,7 @@ METHOD_WHITELIST: dict[type, frozenset[str]] = {
                     "replace", "title", "capitalize", "isdigit", "count", "find", "format",
                     # what an author reaches for next; none of them pads, so none grows a string past its input
                     "rstrip", "lstrip", "rsplit", "splitlines", "partition", "rpartition", "removeprefix",
-                    "removesuffix", "rfind", "isalpha", "isalnum", "isspace"}),
+                    "removesuffix", "rfind", "isalpha", "isalnum", "isspace", "isupper", "islower"}),
     list: frozenset({"append", "pop", "extend", "index", "count", "insert", "remove", "reverse", "sort", "copy"}),
     dict: frozenset({"get", "keys", "values", "items", "pop", "setdefault", "update", "copy"}),
     tuple: frozenset({"index", "count"}),
@@ -225,7 +225,10 @@ class Script:
             raise ScriptError(f"script {self.name!r} defines no function {fn!r}",
                               hint=f"defined: {', '.join(self.functions) or 'none'}")
         interp = _Interp(self, env or {}, fuel)
-        return interp.call_function(self.functions[fn], list(args or []))
+        try:
+            return interp.call_function(self.functions[fn], list(args or []))
+        finally:
+            self.used = fuel - max(interp.fuel, 0)  # what the last call burned, read by ctx.run_pure
 
 
 class _Interp:

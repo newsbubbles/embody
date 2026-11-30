@@ -365,12 +365,78 @@ def _ev(world: "World", x: Any) -> Any:
     return x
 
 
+# A say map (the root's `say_map`): how many rules, how long a pattern, a reason and an id, and rejects in a row
+SAY_MAP_RULES, SAY_MAP_PATTERN, SAY_MAP_REASON, SAY_MAP_ID, SAY_MAP_REJECTS = 200, 400, 300, 40, 2
+SAY_MAP_LEVELS = ("reject", "note")
+
 # Code someone supplied, run by ctx.run_pure: its size, its fuel a call and a run, and the most its answer may be
 PURE_SOURCE, PURE_FUEL, PURE_FUEL_RUN, PURE_ANSWER = 20_000, 50_000, 200_000, 20_000
 
 
-def _pure_fail(reason: str, hint: str | None, line: int | None = None) -> dict[str, Any]:
-    return {"ok": False, "reason": reason, "hint": hint, "line": line}
+SAY_MAP_HINT = ('say_map = {"rules": [{"id": "own-words", "pattern": "a regex", "level": "reject" or "note", "reason": '
+                '"the world\'s reason", "min_hits": 1, "unless": {"field": value}}], "applies_to": {"roles": ["owner", "author", "narrator"], '
+                '"parts": ["the part your own minds play"]}, "max_rejects": 2}')
+_SAY_PATTERNS: dict[str, Any] = {}
+
+
+def _say_pattern(p: str) -> Any:
+    if p not in _SAY_PATTERNS:
+        if len(_SAY_PATTERNS) > 2000:
+            _SAY_PATTERNS.clear()
+        _SAY_PATTERNS[p] = re.compile(p, re.IGNORECASE)
+    return _SAY_PATTERNS[p]
+
+
+def say_map_problem(m: Any) -> str | None:
+    """What is wrong with a say map, as one line, or None (World.say_map_check runs it)."""
+    if not isinstance(m, dict):
+        return "it is {rules, applies_to, max_rejects}"
+    rules = m.get("rules")
+    if not isinstance(rules, list) or len(rules) > SAY_MAP_RULES:
+        return f"rules is a list of at most {SAY_MAP_RULES}"
+    to = m.get("applies_to")
+    if not isinstance(to, dict) or not (to.get("roles") or to.get("parts")) or \
+            not all(isinstance(to.get(k) or [], list) and all(isinstance(x, str) for x in to.get(k) or [])
+                    for k in ("roles", "parts")):
+        return ("applies_to names the seats it holds: roles [...] (every seat of that role) and parts [...] (the seats "
+                "you gave that part: your own minds)")
+    from .grants import ROLES
+    odd = [x for x in to.get("roles") or [] if x not in ROLES]
+    if odd:
+        return f"applies_to.roles has no role {odd[0]!r}: " + ", ".join(ROLES)
+    most = m.get("max_rejects")
+    if most is not None and (isinstance(most, bool) or not isinstance(most, int) or not 0 <= most <= 10):
+        return "max_rejects is a whole number from 0 to 10"
+    ids = set()
+    for r in rules:
+        if not isinstance(r, dict):
+            return "each rule is {id, pattern, level, reason}"
+        rid = r.get("id")
+        if not isinstance(rid, str) or not rid or len(rid) > SAY_MAP_ID or rid in ids:
+            return f"each rule has its own id, at most {SAY_MAP_ID} characters"
+        ids.add(rid)
+        p = r.get("pattern")
+        if not isinstance(p, str) or not p or len(p) > SAY_MAP_PATTERN:
+            return f"rule {rid}: pattern is a regex of at most {SAY_MAP_PATTERN} characters"
+        try:
+            _say_pattern(p)
+        except re.error as why:
+            return f"rule {rid}: pattern does not compile ({why})"
+        if r.get("level", "reject") not in SAY_MAP_LEVELS:
+            return f"rule {rid}: level is " + " or ".join(SAY_MAP_LEVELS)
+        why = r.get("reason")
+        if not isinstance(why, str) or not why.strip() or len(why) > SAY_MAP_REASON:
+            return f"rule {rid}: reason is the world's words, at most {SAY_MAP_REASON} characters"
+        n = r.get("min_hits")
+        if n is not None and (isinstance(n, bool) or not isinstance(n, int) or n < 1):
+            return f"rule {rid}: min_hits is a whole number from 1"
+        if not isinstance(r.get("unless") or {}, dict):
+            return f"rule {rid}: unless is {{state field: value or [values]}}"
+    return None
+
+
+def _pure_fail(reason: str, hint: str | None, line: int | None = None, fuel: int = 0) -> dict[str, Any]:
+    return {"ok": False, "reason": reason, "hint": hint, "line": line, "fuel": fuel}
 
 
 def _plain(x: Any, depth: int = 0) -> Any:
@@ -627,8 +693,9 @@ class Ctx(ScriptObject):
         `args` (a list of plain data: numbers, strings, lists, dicts) and nothing else, no ctx, so it reads and writes
         nothing in the world and says nothing. The world's own self-verbs build on it: a body that reckons, a slate
         that runs what is written on it. What the code is given is the world's to choose. Returns {"ok": True,
-        "value": what it returned} or {"ok": False, "reason", "hint", "line"} when the code fails, runs out of fuel or
-        returns something that is not plain data, so the verb can tell the actor. `fuel` is at most PURE_FUEL a call
+        "value": what it returned, "fuel": the fuel it used} or {"ok": False, "reason", "hint", "line", "fuel"} when
+        the code fails, runs out of fuel or returns something that is not plain data, so the verb can tell the actor
+        (and a world may grade a lean program by its fuel). `fuel` is at most PURE_FUEL a call
         and PURE_FUEL_RUN for every such call in one run of the calling script."""
         if not isinstance(source, str) or not source.strip():
             return _pure_fail("the code is empty", "write def main(...) and what it returns")
@@ -646,22 +713,26 @@ class Ctx(ScriptObject):
             return _pure_fail(f"this run has spent all {PURE_FUEL_RUN} of its fuel for supplied code",
                               "run less of it, or in another act")
         self._pure_left = left - want
+        s = None
         try:
             s = Script(source, name="supplied", keep=False)
             if not s.has(str(fn)):
                 return _pure_fail(f"the code defines no {fn}()", f"def {fn}(...): return what you worked out")
             value = s.call(str(fn), data, fuel=want)
         except ScriptError as e:
-            return _pure_fail(e.reason, e.hint, e.line)
+            return _pure_fail(e.reason, e.hint, e.line, getattr(s, "used", 0))
         except RecursionError:
-            return _pure_fail("the code calls itself too deep", "loop instead of calling a function from itself")
+            return _pure_fail("the code calls itself too deep", "loop instead of calling a function from itself",
+                              fuel=getattr(s, "used", 0))
+        used = s.used
         try:
             value = _plain(value)
         except ValueError as why:
-            return _pure_fail(f"the code returned {why}, not plain data", "return numbers, strings, lists and dicts")
+            return _pure_fail(f"the code returned {why}, not plain data", "return numbers, strings, lists and dicts",
+                              fuel=used)
         if len(json.dumps(value, default=str)) > PURE_ANSWER:
-            return _pure_fail(f"the answer is longer than {PURE_ANSWER} characters", "return less")
-        return {"ok": True, "value": value}
+            return _pure_fail(f"the answer is longer than {PURE_ANSWER} characters", "return less", fuel=used)
+        return {"ok": True, "value": value, "fuel": used}
 
     def leak(self, text: Any) -> str | None:
         """What in a line someone writes into the world gives the table away (an entity id of this world, a tool call),
@@ -1931,6 +2002,13 @@ class World:
         for k in changes:
             if str(k).startswith("_"):
                 raise Rejected(f"state key {k!r} is private")
+        if id == self.root_id and changes.get("say_map") is not None:
+            whole = changes["say_map"]
+            if not replace and isinstance(whole, dict) and isinstance(e["state"].get("say_map"), dict):
+                whole = _deep_merge(e["state"]["say_map"], whole)
+            bad = say_map_problem(whole)
+            if bad:
+                raise Rejected(f"say_map: {bad}", code="bad_say_map", hint=SAY_MAP_HINT)
         before = {k: e["state"].get(k) for k in changes}
         for k, v in changes.items():
             if v is None:
@@ -3413,6 +3491,52 @@ class World:
             out[str(k)] = text
         return out or None
 
+    def say_map_for(self, role: str, parts: list[str]) -> dict[str, Any] | None:
+        """The root's `say_map` when it applies to a seat of this role holding these parts, else None. `applies_to`
+        {roles, parts}: the seat's role is one of `roles`, or it plays one of `parts` (the parts its grant was given:
+        a world's own minds, never a guest's seat unless the owner gave it that part)."""
+        m = ((self.get(self.root_id) or {}).get("state") or {}).get("say_map")
+        if not isinstance(m, dict) or not m.get("rules"):
+            return None
+        to = m.get("applies_to") or {}
+        return m if role in (to.get("roles") or []) or set(to.get("parts") or []) & set(parts) else None
+
+    def say_map_hits(self, m: dict[str, Any], who: str, text: str) -> list[dict[str, Any]]:
+        """The rules of a say map a line sets off: {rule, level, matched, reason} each, in the map's order. A rule fires
+        when its pattern (any case) matches at least `min_hits` times, unless the speaker's state matches every
+        field of its `unless`."""
+        st = self.need(who)["state"]
+        out = []
+        for r in m.get("rules") or []:
+            unless = r.get("unless") or {}
+            if unless and all(st.get(k) in (v if isinstance(v, list) else [v]) for k, v in unless.items()):
+                continue
+            found = [x.group(0) for x in _say_pattern(r["pattern"]).finditer(text)]
+            if len(found) >= int(r.get("min_hits") or 1):
+                out.append({"rule": r["id"], "level": r.get("level") or "reject", "matched": found,
+                            "reason": r["reason"]})
+        return out
+
+    def say_map_check(self, m: dict[str, Any], who: str, text: str) -> list[dict[str, Any]]:
+        """Hold a line to a say map: Rejected (code say_map) when a `reject` rule fires, with each rule's id, the words
+        it caught and the world's reason, and nothing said; else the notes to hand the speaker with the line ([]
+        when none fired). After `max_rejects` rejects in a row the line goes through with them as notes, so a seat
+        is never stuck."""
+        hits = self.say_map_hits(m, who, text)
+        turned = getattr(self, "_say_turned", {})
+        self._say_turned = turned
+        if any(h["level"] == "reject" for h in hits):
+            most = m.get("max_rejects")
+            most = SAY_MAP_REJECTS if most is None else int(most)
+            if turned.get(who, 0) < most:
+                turned[who] = turned.get(who, 0) + 1
+                said = "; ".join(f'{h["rule"]} ("' + '", "'.join(h["matched"]) + f'"): {h["reason"]}' for h in hits)
+                raise Rejected(f"that line was not said, the world turned it back: {said}", code="say_map",
+                               hint="say it again in your own words; nobody heard it")
+            hits = [{**h, "let_through": True} if h["level"] == "reject" else h for h in hits]
+        turned.pop(who, None)
+        return hits
+
     def low_radius(self) -> float:
         """Metres within which a low line is heard in full (world meta `low_radius`)."""
         return float(self._row["meta"].get("low_radius", 3.0))
@@ -4030,7 +4154,7 @@ _PRIVATE_KINDS = frozenset({"remembered", "intended", "act_refused", "program_re
 # and the seat whose hand moved a body (`hand`).
 _HOST_KINDS = frozenset({"act_refused", "program_refused", "regrouped", "hand"})
 # State keys no other body reads, whatever the entity's own `secret` list says.
-ALWAYS_SECRET = frozenset({"memory", "brief", "goals", "policy", "cooldowns", "idle_orders"})
+ALWAYS_SECRET = frozenset({"memory", "brief", "goals", "policy", "cooldowns", "idle_orders", "say_map"})
 
 
 def kept_from_self(ent: dict[str, Any] | None) -> set[str]:

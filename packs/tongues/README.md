@@ -55,7 +55,8 @@ The root's rules also take `default` (the tongue a line is in when nothing names
 - A thing on the body (in hand, worn, or one level inside those) with `understands: [ids]` makes those tongues read in
   full: a translator, a charm, an implant.
 
-`give_tongues` keeps both keys secret on the body. What someone knows is theirs.
+`give_tongues` keeps both keys secret on the body. What someone knows is theirs. `install_rules` keeps the world's
+tongues secret on the root too, so their words are learned by ear, not read off the world.
 
 ## How it is heard
 

@@ -82,3 +82,15 @@ def apply(ctx):
 """)
     said = sam.act("think", params={"code": "x", "seen": "x"})["result"]
     assert said[:4] == ["script ran out of fuel"] * 4 and "spent all 200000" in said[4]
+
+
+def test_supplied_code_says_the_fuel_it_used_so_a_world_can_grade_a_lean_program():
+    eng, w, sam = thinker()
+    lean = sam.act("think", params={"code": "def main(me):\n    return me.seen.isupper()\n", "seen": "ROOF"})["result"]
+    loop = "def main(me):\n    n = 0\n    for c in me.seen:\n        n += c.islower()\n    return n\n"
+    long = sam.act("think", params={"code": loop, "seen": "a" * 200})["result"]
+    assert lean["ok"] and lean["value"] is True and long["ok"] and long["value"] == 200
+    assert 0 < lean["fuel"] < long["fuel"] <= 20000
+    spun = sam.act("think", params={"code": "def main(me):\n    while True:\n        pass\n", "seen": "x",
+                                    "fuel": 3000})["result"]
+    assert spun["ok"] is False and spun["fuel"] == 3000

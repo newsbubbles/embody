@@ -4204,6 +4204,7 @@ class Session:
             if leak:
                 raise Rejected(f"that line says {leak} out loud: ids and tool calls are not words in the world",
                                hint="say a thing's or a person's name; do with act() what a tool does")
+        noted = self._say_map(me, str(text))
         if sign:
             self._sign_ok(sign)
         self._acted()
@@ -4228,6 +4229,8 @@ class Session:
         ev = self.world.say(me, text, reach=reach, to=whom, low=low, loud=loud, delivery=delivery)
         self.world._bump_cursor(self.pid, ev["seq"])  # past your own line, not what answered it (an away answer)
         out = {"ok": True, "event": _public_event(ev)}
+        if noted:
+            out["say_map"] = noted
         if sev is not None:
             out["gesture"] = _public_event(sev)
         body = self.world.get(me)  # a line can end its speaker (a safe word that closes a dream): then nobody to count
@@ -4638,9 +4641,16 @@ class Session:
             return {"ok": True, "event": None, "note": "an empty line says nothing: nothing was said"}
         eid = self._resolve(entity)
         self._not_anothers(eid, "speak")
+        noted = self._say_map(eid, str(text))
         ev = self.world.say(eid, text, reach=reach, to=self._resolve(to) if to else None)
         self._hand(eid, "say_as", ev)
-        return {"ok": True, "event": _public_event(ev)}
+        return {"ok": True, "event": _public_event(ev), **({"say_map": noted} if noted else {})}
+
+    def _say_map(self, who: str, text: str) -> list[dict[str, Any]]:
+        """Hold a spoken line to the world's say map when it applies to this seat (World.say_map_for): refused when
+        a reject rule fires, else the notes for the speaker. No map, or not this seat's: []."""
+        m = self.world.say_map_for(self.role, self._parts())
+        return self.world.say_map_check(m, who, text) if m else []
 
     def remember(self, text: str, entity: str | None = None) -> dict[str, Any]:
         """Write a note into an entity's secret memory: who you are, what you want, what you decided, what you

@@ -167,6 +167,14 @@ def test_too_far_off_hears_no_words_and_no_tongue(fair):
     assert last_line(s["Bel"])["text"] == LINE
 
 
+def test_the_world_s_tongues_are_not_read_off_the_world(fair):
+    eng, gm, ids, s = fair
+    root = gm.summary()["root"]
+    assert "aqa" not in str(s["Dov"].inspect(root)) and "tongue_rules" not in str(s["Dov"].inspect(root))
+    s["Ada"].say(LINE, delivery={"tongue": "hill"})
+    assert "aqa" in last_line(s["Dov"])["text"]  # the hearing script still reads them
+
+
 def test_a_line_carried_out_of_the_place_is_read_as_known_where_it_reaches(fair):
     eng, gm, ids, s = fair
     s["Ada"].say(LINE, delivery={"tongue": "hill"}, reach=2)  # carried past the market

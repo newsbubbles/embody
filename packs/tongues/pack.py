@@ -107,6 +107,9 @@ def install_rules(s, root, tongues, default=None, split="words"):
         lower[str(tid)] = t
     s.patch(root, {"tongue_rules": {"tongues": lower, "default": default, "split": split}}, replace=True)
     s.patch(root, {"delivery_words": {"tongue": sorted(lower)}})
+    secret = list(((s.inspect(root).get("state") or {}).get("secret")) or [])
+    if "tongue_rules" not in secret:  # a tongue's words are learned by ear, not read off the world
+        s.patch(root, {"secret": secret + ["tongue_rules"]}, replace=True)
 
 
 def give_tongues(s, body, tongues, speaks=None):
