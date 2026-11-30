@@ -1144,11 +1144,6 @@
     "why": "world content in the core (audit items 13-14): a pack's or a world's body keys (asleep, dead, down, hp, rank), to be read from declared data",
     "sample": "aid, asleep, attributes, body, brief, carry, dead, down, grants, hp, intent, max_hp, memory, playable, programmed, rank,"
   },
-  "src/embody/world.py:6d755784ad": {
-    "kind": "contract",
-    "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
-    "sample": "BODY_KEYS, CHRONICLE_NEWS, CHRONICLE_ROUTINE, RELEASE_CLEARS, WAYS_OUT"
-  },
   "src/embody/world.py:4390bfec01": {
     "kind": "contract",
     "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
@@ -1349,9 +1344,24 @@
     "why": "the engine's own refusal event kinds a part's hand reads in history",
     "sample": "act_refused, program_refused"
   },
-  "src/embody/world.py:b4e385cd95": {
+  "src/embody/world.py:28f0d0c25f": {
+    "kind": "contract",
+    "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
+    "sample": "BODY_KEYS, CHRONICLE_NEWS, CHRONICLE_ROUTINE, DELIVERY, RELEASE_CLEARS, SPEECH_KEYS, WAYS_OUT"
+  },
+  "src/embody/world.py:6351fcc9ee": {
     "kind": "contract",
     "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
     "sample": "act, acted_at, actor, bulk, children, chmod, chown, clear_rule, count, day_seconds, destroy, distance, edges, embodied, "
+  },
+  "src/embody/world.py:baa02676d3": {
+    "kind": "contract",
+    "why": "the pack declarations whose value is a dict (keyed by name), not a list of names",
+    "sample": "DELIVERY, WAYS_OUT"
+  },
+  "src/embody/ops.py:56dcefd338": {
+    "kind": "contract",
+    "why": "the payload keys a line too far off for its words still carries, both written by the core's own say and gesture",
+    "sample": "delivery, speaker"
   }
 }

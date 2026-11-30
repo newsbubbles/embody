@@ -555,7 +555,7 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
     @tool()
     @_wrap
     def say(text: str, reach: int = 1, to: str | None = None, low: bool = False, loud: bool = False,
-            gesture: str = "", principal: str | None = None) -> dict[str, Any]:
+            gesture: str = "", delivery: dict[str, Any] | None = None, principal: str | None = None) -> dict[str, Any]:
         """Speak as the entity you embody. to=<entity> addresses someone here (it lands in both your logs; the
         room still hears it). reach 1 = your place hears it, 2 = the place above too, -1 = the whole world.
         low=true: only those within a few metres (and the one it is to) hear the words; the rest of the place hears
@@ -565,8 +565,10 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
         gesture="thumbs his river stone": a sign made with the line, its own event, seen by the whole place even
         where the words are low or out of earshot.
         Words only: nothing in a line happens. Do a deed with act first (give, drop, put), then say it; a line that
-        narrates one gets a `note`. Entity ids and tool calls are refused: say names."""
-        return S(principal).say(text, reach=reach, to=to, low=low, loud=loud, gesture=gesture)
+        narrates one gets a `note`. Entity ids and tool calls are refused: say names.
+        delivery={"emotion": "weary", "intensity": 0.4}: how you say it, where this world declares those fields (a
+        refusal names them); everyone who hears the line hears it."""
+        return S(principal).say(text, reach=reach, to=to, low=low, loud=loud, gesture=gesture, delivery=delivery)
 
     @tool()
     @_wrap
@@ -591,12 +593,14 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
 
     @tool()
     @_wrap
-    def gesture(text: str, to: str | None = None, low: bool = False, principal: str | None = None) -> dict[str, Any]:
+    def gesture(text: str, to: str | None = None, low: bool = False, delivery: dict[str, Any] | None = None,
+                principal: str | None = None) -> dict[str, Any]:
         """A sign made, seen and not said: "nods toward the gate", "thumbs his river stone". Your place sees it as a
         `gestured` event; it changes nothing in the world (give, drop, put are act). to=<someone here> turns it toward
         them; low=true keeps it small, seen in full only within a few metres (`seen_by` says who). Watchers wake on
-        it with did('gestured', by=...). A short sentence at most; ids and tool calls are refused."""
-        return S(principal).gesture(text, to=to, low=low)
+        it with did('gestured', by=...). A short sentence at most; ids and tool calls are refused. delivery= as
+        say's."""
+        return S(principal).gesture(text, to=to, low=low, delivery=delivery)
 
     @tool()
     @_wrap

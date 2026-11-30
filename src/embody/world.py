@@ -219,9 +219,13 @@ NEAR_PLACES = 200
 
 # What a pack's pack.py may declare for the engine to read back, so the core names no pack's mechanics: body keys only
 # the rules write (BODY_KEYS), the chronicle's routine and news kinds, a condition's way out ({condition: text}), and
-# the body keys a released seat lets go of (RELEASE_CLEARS: village's `follows`, so an empty body is not led along).
-# install_pack keeps them in the world's meta under `pack_declares`; World.declared merges them.
-PACK_DECLARES = ("BODY_KEYS", "CHRONICLE_ROUTINE", "CHRONICLE_NEWS", "WAYS_OUT", "RELEASE_CLEARS")
+# the body keys a released seat lets go of (RELEASE_CLEARS: village's `follows`, so an empty body is not led along),
+# the body keys a body's own speech and signs carry (SPEECH_KEYS: how it sounds, for those who hear it), and the fields
+# a line's `delivery` may name ({field: "words" or "number"}). install_pack keeps them in the world's meta under
+# `pack_declares`; World.declared merges them.
+PACK_DECLARES = ("BODY_KEYS", "CHRONICLE_ROUTINE", "CHRONICLE_NEWS", "WAYS_OUT", "RELEASE_CLEARS", "SPEECH_KEYS",
+                 "DELIVERY")
+DELIVERY_WORD_MAX = 40  # one delivery word or short phrase, when the world lists none
 
 
 class EntityView(ScriptObject):
@@ -387,7 +391,7 @@ class Ctx(ScriptObject):
 
     _script_attrs = (
         "actor", "target", "self", "params", "event", "t", "rand", "verb",
-        "get", "find", "children", "parent", "peers", "linked", "edges", "relations", "distance", "root",
+        "get", "find", "children", "parent", "peers", "linked", "edges", "relations", "distance", "within", "root",
         "patch", "spawn", "move", "set_pos", "destroy", "link", "unlink", "relate", "unrelate",
         "emit", "say", "gesture", "witnesses", "schedule", "act", "reject", "stop", "log", "set_rule", "clear_rule", "knows_way", "ways", "day_seconds", "offer_seat", "withdraw_seat", "move_seat", "strike_wait", "mark_strike", "embodied", "acted_at", "event_at", "quiet", "locked", "shut", "remember",
         "count", "split", "merge", "transfer", "bulk", "load", "may", "member", "chmod", "chown", "rename",
@@ -605,6 +609,15 @@ class Ctx(ScriptObject):
 
     def distance(self, a: Any, b: Any) -> float | None:
         return self._w.distance(_ev(self._w, a), _ev(self._w, b))
+
+    def within(self, source: Any, metres: Any, type: str | None = None) -> list[dict[str, Any]]:
+        """What lies within `metres` of `source` on the same map, across places: [{id, metres, bearing, place}],
+        nearest first (World.around). A sound, a light or a smell reaches by it."""
+        src = _ev(self._w, source)
+        _frame_reach(self._w, src, "measures nothing")
+        rows = self._w.around(src, float(metres), type=type)
+        keep = set(_shown(self._w, [r["id"] for r in rows]))
+        return [r for r in rows if r["id"] in keep]
 
     def run_pure(self, source: Any, args: Any = None, fn: Any = "main", fuel: Any = PURE_FUEL) -> dict[str, Any]:
         """Run code someone supplied (an actor's own, from a verb's params) as a pure function: `fn` in `source` gets
@@ -1162,14 +1175,15 @@ class Ctx(ScriptObject):
         eid = _ev(self._w, id)
         self._w.remember(eid, str(text), actor=eid)
 
-    def say(self, text: str, reach: int = 1, to: Any = None, low: bool = False, loud: bool = False) -> int:
+    def say(self, text: str, reach: int = 1, to: Any = None, low: bool = False, loud: bool = False,
+            delivery: Any = None) -> int:
         who = self._owner or self._actor
         if not str(text or "").strip():
             return 0  # an empty line says nothing and makes no event
         frame = (self._limits or {}).get("frame")
         return self._w.say(who, text, reach=reach, to=_ev(self._w, to) if to is not None else None,
                            caused_by=self._caused_by, mark={"maker": frame} if frame else None, low=low,
-                           loud=loud)["seq"]
+                           loud=loud, delivery=delivery)["seq"]
 
     def witnesses(self, *who: Any) -> None:
         """Who sees this verb's deed: its `act` line reaches the doer and these, no one else in the room (a hand in a
@@ -1178,18 +1192,16 @@ class Ctx(ScriptObject):
         ids = {_ev(self._w, x) for x in who}
         self._witnesses = sorted(ids if self._witnesses is None else ids & set(self._witnesses))
 
-    def gesture(self, text: str, to: Any = None, reach: int = 1) -> int:
+    def gesture(self, text: str, to: Any = None, reach: int = 1, delivery: Any = None) -> int:
         """A deed in words, seen and not said ("The cat opens one eye, and closes it."): a `gestured` event {text, to}
         by the same body ctx.say speaks for, which the room sees. An empty line makes nothing."""
         who = self._owner or self._actor
         if not str(text or "").strip() or not who:
             return 0
-        p: dict[str, Any] = {"text": str(text).strip()}
-        if to is not None:
-            p["to"] = _ev(self._w, to)
-        if (self._limits or {}).get("frame"):
-            p["maker"] = self._limits["frame"]
-        return self._w.emit("gestured", actor=who, target=who, reach=reach, payload=p, caused_by=self._caused_by)["seq"]
+        frame = (self._limits or {}).get("frame")
+        return self._w.gesture(who, str(text).strip(), to=_ev(self._w, to) if to is not None else None,
+                               caused_by=self._caused_by, mark={"maker": frame} if frame else None, delivery=delivery,
+                               reach=reach)["seq"]
 
     def schedule(self, after: float, kind: str, target: Any = None, payload: dict[str, Any] | None = None,
                  every: float | None = None, **kw: Any) -> str:
@@ -1800,6 +1812,48 @@ class World:
         self._touch(e)
         self.emit("moved", actor=actor, target=id, reach=1, caused_by=caused_by,
                   payload={"from": e["parent_id"], "to": e["parent_id"], "from_pos": old, "to_pos": new})
+
+    def around(self, source: str, metres: float, type: str | None = None) -> list[dict[str, Any]]:
+        """What lies within `metres` of `source` on the same map (frame), across places: [{id, metres, bearing, place}],
+        nearest first. `bearing` is the compass heading from the source (0 north, 90 east; None on the same spot) and
+        `place` what it stands in. A thing with no spot of its own counts at the spot it rides on (its place's, its
+        carrier's); a thing with none at all, or on another map (inside a frame of its own), is not counted. `type`
+        keeps that schema and the ones under it."""
+        from . import layout as geo
+        from . import positions as posn
+        src = posn.resolve(self, source)
+        if not src["at"]:
+            return []
+        fid = posn.frame_of(self, source)
+        inside = None if fid == self.root_id else set(self.subtree_ids(fid))  # the root's frame holds them all
+        kinds: dict[str, bool] = {}
+        frames: dict[str, str] = {}  # a thing's frame is its parent's inner frame: read once a parent, not once a thing
+        out = []
+        rows = self.store.execute("SELECT id, type, parent_id, json_extract(state, '$.layout.at'), "
+                                  "json_extract(state, '$.layout.along') IS NOT NULL FROM entity WHERE world_id=?",
+                                  (self.id,)).fetchall()
+        for eid, et, parent, own, moving in rows:
+            if eid == source or not parent or (inside is not None and eid not in inside):
+                continue
+            if type:
+                if et not in kinds:
+                    kinds[et] = self.is_a(et, type)
+                if not kinds[et]:
+                    continue
+            if parent not in frames:
+                frames[parent] = posn.inner_frame(self, parent)
+            if frames[parent] != fid:
+                continue
+            # a spot of its own is read from the row; one on its way, or riding on what holds it, is resolved
+            at = json.loads(own) if own and not moving else None
+            if not isinstance(at, list) or len(at) < 2:
+                at = posn.resolve(self, eid)["at"]
+            if not at:
+                continue
+            d = geo.dist3(src["at"], at)
+            if d <= float(metres):
+                out.append({"id": eid, "metres": round(d, 2), "bearing": posn.heading_of(src["at"], at), "place": parent})
+        return sorted(out, key=lambda x: (x["metres"], x["id"]))
 
     def distance(self, a: str, b: str) -> float | None:
         """Distance between two siblings in their parent's space. None if not comparable."""
@@ -3210,15 +3264,18 @@ class World:
 
     def say(self, who: str, text: str, reach: int = 1, to: str | None = None,
             caused_by: int | None = None, mark: dict[str, Any] | None = None, low: bool = False,
-            loud: bool = False) -> dict[str, Any]:
+            loud: bool = False, delivery: Any = None) -> dict[str, Any]:
         """Speech. Addressed speech targets the listener so it shows in both their logs; the room still hears it.
+        `speaker` carries the speaker's SPEECH_KEYS (how it sounds) and `delivery` how the line is said (check_delivery):
+        both reach whoever hears the line, the words or only the sound of it.
         Unaddressed speech targets the room the speaker stands in (reach counts from there), never the speaker.
         A `low` line stays in the place (reach 1 at most): those in `near` (low_near) hear the words, everyone else
         there hears that something was said low, and to whom. Where the place or world sets a voice_radius, those in
         `far` (out_of_earshot) hear that something was said, not the words; a `loud` line (or reach past 1) is a shout
         and carries the shout's radius."""
         e = self.need(who)
-        payload: dict[str, Any] = {"text": str(text), "tone": tone(str(text), reach), **(mark or {})}
+        payload: dict[str, Any] = {"text": str(text), "tone": tone(str(text), reach), **(mark or {}),
+                                   **self._voiced(who, delivery)}
         if to:
             self.need(to)
         if low:
@@ -3243,18 +3300,64 @@ class World:
         return ev
 
     def gesture(self, who: str, text: str, to: str | None = None, low: bool = False,
-                caused_by: int | None = None, mark: dict[str, Any] | None = None) -> dict[str, Any]:
+                caused_by: int | None = None, mark: dict[str, Any] | None = None, delivery: Any = None,
+                reach: int = 1) -> dict[str, Any]:
         """A sign made, seen and not said: a `gestured` event {text, to} from the body, which its place sees, as
         ctx.gesture makes for an NPC. A `low` one stays small: those in `near` (low_near) see it in full, the rest of
         the place see that a small sign was made, and to whom. It changes nothing in the world."""
         self.need(who)
-        payload: dict[str, Any] = {"text": str(text), **(mark or {})}
+        payload: dict[str, Any] = {"text": str(text), **(mark or {}), **self._voiced(who, delivery)}
         if to:
             self.need(to)
             payload["to"] = to
         if low:
             payload.update(low=True, near=self.low_near(who, to))
-        return self.emit("gestured", actor=who, target=who, reach=1, payload=payload, caused_by=caused_by)
+        return self.emit("gestured", actor=who, target=who, reach=reach, payload=payload, caused_by=caused_by)
+
+    def _voiced(self, who: str, delivery: Any) -> dict[str, Any]:
+        """What a line or a sign carries beside its words: `speaker`, the body's own SPEECH_KEYS, and `delivery`."""
+        st = (self.get(who) or {}).get("state") or {}
+        own = {k: st[k] for k in sorted(self.declared("SPEECH_KEYS")) if st.get(k) is not None}
+        how = self.check_delivery(delivery)
+        return {**({"speaker": own} if own else {}), **({"delivery": how} if how else {})}
+
+    def check_delivery(self, delivery: Any) -> dict[str, Any] | None:
+        """How a line is said, {field: value}, held to the fields this world's packs declare (DELIVERY): a "number" is
+        0 to 1; a "words" field is one of the words the root's `delivery_words` lists for it, else a short word or
+        phrase. None when there is none. Refused, with what is allowed, when it does not fit."""
+        if delivery in (None, {}, ""):
+            return None
+        fields = self.declared("DELIVERY")
+        if not fields:
+            raise Rejected("this world says nothing of how a line is delivered", code="no_delivery", param="delivery",
+                           hint="leave delivery out; a world declares it through a pack that knows voices")
+        if not isinstance(delivery, dict):
+            raise Rejected("delivery is {field: value}", code="bad_delivery", param="delivery",
+                           hint="delivery={" + ", ".join(f'"{k}": ...' for k in sorted(fields)) + "}")
+        words = ((self.get(self.root_id) or {}).get("state") or {}).get("delivery_words") or {}
+        out: dict[str, Any] = {}
+        for k, v in delivery.items():
+            kind = fields.get(str(k))
+            if kind is None:
+                raise Rejected(f"delivery has no field {k!r}", code="bad_delivery", param="delivery",
+                               hint="its fields here: " + ", ".join(sorted(fields)))
+            if kind == "number":
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= float(v) <= 1:
+                    raise Rejected(f"delivery {k} is a number from 0 to 1", code="bad_delivery", param="delivery",
+                                   hint=f'"{k}": 0.5')
+                out[str(k)] = float(v)
+                continue
+            listed = words.get(str(k)) if isinstance(words, dict) else None
+            text = str(v or "").strip()
+            if isinstance(listed, list) and listed:
+                if text not in [str(x) for x in listed]:
+                    raise Rejected(f"delivery {k} is one of this world's words, not {text!r}", code="bad_delivery",
+                                   param="delivery", hint=f"{k}: " + ", ".join(str(x) for x in listed))
+            elif not text or len(text) > DELIVERY_WORD_MAX:
+                raise Rejected(f"delivery {k} is a word or a short phrase, at most {DELIVERY_WORD_MAX} characters",
+                               code="bad_delivery", param="delivery", hint=f'"{k}": "quiet"')
+            out[str(k)] = text
+        return out or None
 
     def low_radius(self) -> float:
         """Metres within which a low line is heard in full (world meta `low_radius`)."""
@@ -3645,7 +3748,7 @@ class World:
         """What this world's packs declare under `key` (PACK_DECLARES), merged: {condition: text} for WAYS_OUT, else
         a set of names."""
         decl = [d for d in (self._row["meta"].get("pack_declares") or {}).values() if isinstance(d, dict)]
-        if key == "WAYS_OUT":
+        if key in ("WAYS_OUT", "DELIVERY"):
             return {str(k): str(v) for d in decl for k, v in (d.get(key) or {}).items()}
         return {str(x) for d in decl for x in (d.get(key) or [])}
 

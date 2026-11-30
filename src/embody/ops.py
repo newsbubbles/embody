@@ -4171,21 +4171,23 @@ class Session:
         return out
 
     def say(self, text: str, reach: int = 1, to: str | None = None, low: bool = False,
-            loud: bool = False, gesture: str = "") -> dict[str, Any]:
+            loud: bool = False, gesture: str = "", delivery: dict[str, Any] | None = None) -> dict[str, Any]:
         """Speak as the entity you embody. `to` addresses someone here; the room still hears it. `low`: only those
         within the world's low_radius (and the one it is to) hear the words; the rest of the place hears that you said
         something low. Where the place or world sets a voice_radius, a line is heard in full that far and no further
         (the rest hear that you spoke); `loud` shouts it to the shout's radius. `gesture`: a sign made with the line
         ("thumbs his river stone"), its own `gestured` event just before the words, seen by the whole place even
-        where the words are low or out of earshot (low keeps it small too). Players and minds are capped: one line
-        is at most _SAY_MAX characters, and at most _SAY_BURST lines a minute."""
+        where the words are low or out of earshot (low keeps it small too). `delivery`: how the line is said
+        ({emotion, intensity, manner} or whatever fields this world's packs declare), heard by everyone who hears the
+        line, words or not. Players and minds are capped: one line is at most _SAY_MAX characters, and at most
+        _SAY_BURST lines a minute."""
         self._tick()
         me = self._me()
         if self.world.need(me)["state"].get("dead"):
             raise Rejected("you are dead", hint="the dead say nothing; perceive still shows the world to you")
         sign = str(gesture or "").strip()
         if sign and not str(text or "").strip():
-            return self.gesture(sign, to=to, low=low)
+            return self.gesture(sign, to=to, low=low, delivery=delivery)
         if not self._privileged():
             how = "whisper" if reach <= 0 or low else "shout" if reach > 1 or loud else "say"
             self.world._verbs_only(me, how, also=("say",))
@@ -4216,8 +4218,9 @@ class Session:
                                 "way to, or speak to someone who sees you")
         if low and loud:
             raise Rejected("a line is low or loud, not both", hint="say(text, low=true) or say(text, loud=true)")
+        self.world.check_delivery(delivery)  # refused before the sign is made
         sev = self.world.gesture(me, sign, to=whom, low=low) if sign else None
-        ev = self.world.say(me, text, reach=reach, to=whom, low=low, loud=loud)
+        ev = self.world.say(me, text, reach=reach, to=whom, low=low, loud=loud, delivery=delivery)
         self.world._bump_cursor(self.pid, ev["seq"])  # past your own line, not what answered it (an away answer)
         out = {"ok": True, "event": _public_event(ev)}
         if sev is not None:
@@ -4460,7 +4463,8 @@ class Session:
         w.store.set("grants", w.id, g["id"], held=None)
         w.emit("crossed_in", actor=eid, target=eid, reach=1, payload={"from": (g.get("held") or {}).get("away")})
 
-    def gesture(self, text: str, to: str | None = None, low: bool = False) -> dict[str, Any]:
+    def gesture(self, text: str, to: str | None = None, low: bool = False,
+                delivery: dict[str, Any] | None = None) -> dict[str, Any]:
         """A sign made, seen and not said ("thumbs his river stone", "nods toward the gate"): a `gestured` event your
         place sees, as an NPC's are, and never a change to the world (give, drop and the rest are act()). `to` turns
         it toward someone here; `low` keeps it small: seen in full within the world's low_radius and by the one it
@@ -4488,7 +4492,7 @@ class Session:
         if veil is not None and whom not in veil:
             raise Rejected(f"{self.world.need(whom)['name']} can't see you: you are hidden from them",
                            hint="only those in your shown_to see you; show yourself to them first, if you have a way to")
-        ev = self.world.gesture(me, text, to=whom, low=low)
+        ev = self.world.gesture(me, text, to=whom, low=low, delivery=delivery)
         self.world._bump_cursor(self.pid, ev["seq"])
         out = {"ok": True, "event": _public_event(ev)}
         if low:
@@ -5951,8 +5955,10 @@ _WORD_KINDS = frozenset({"say", "talked"})
 
 
 def _unworded(p: dict[str, Any]) -> dict[str, Any]:
-    """A spoken line as a beast hears it: who it was to and how it sounded, no words."""
-    return {"to": p.get("to"), "tone": p.get("tone") or "calm", "heard": False}
+    """A spoken line as a beast hears it: who it was to and how it sounded (its tone, the speaker's voice, its
+    delivery), no words."""
+    return {"to": p.get("to"), "tone": p.get("tone") or "calm", "heard": False,
+            **{k: p[k] for k in ("speaker", "delivery") if p.get(k)}}
 
 
 def _strings(x: Any) -> list[str]:
