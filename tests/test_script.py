@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from embody.script import Script, ScriptError, ScriptObject
@@ -183,3 +185,46 @@ def test_the_new_builtins_refuse_what_would_hurt_and_say_why():
         assert said in str(e.value), body
     x = run("def main():\n    x = 1\n    for i in range(400):\n        x = (x << 31) & 0xFFFFFFFF | 1\n    return x\n")
     assert x < 2 ** 32
+
+
+@pytest.mark.parametrize("body", [
+    "return sum(range(10 ** 9))",  # a builtin that eats a whole range (the Annealed's find)
+    "return len(sorted(range(10 ** 7)))",
+    "return max(range(10 ** 9))",
+    "return len(list(enumerate(range(10 ** 9))))",
+    "a = [0] * 10000\n    return len(str([a] * 10000))",  # one list held ten thousand times, printed whole
+    "a = [0] * 10000\n    return [a] * 10000 == [list(a)] * 10000",
+    "a = [0] * 10000\n    return [a] * 10000",  # what it hands back is read whole too
+    "t = (0,) * 10000\n    return {(t,) * 10000: 1}",  # a key is hashed whole
+    "s = 'x'\n    for i in range(40):\n        s = s + s\n    return len(s)",
+    "s = 'x' * 10000\n    return len(s.replace('x', s))",
+    "s = 'x' * 10000\n    return len(''.join([s] * 10000))",
+    "return len(f'{1:>999999999}')",
+    "return len('{:>999999999}'.format(1))",
+    "return len('%999999999d' % 1)",
+])
+def test_fuel_pays_for_the_work_an_op_does_so_a_budget_bounds_time_and_memory(body):
+    t = time.monotonic()
+    with pytest.raises(ScriptError) as e:
+        run(f"def main():\n    {body}\n", fuel=200_000)
+    assert e.value.code == "out_of_fuel" and time.monotonic() - t < 2
+
+
+def test_what_cannot_be_paid_for_up_front_is_refused_and_says_why():
+    for body, said in [("x = 3\n    for i in range(40):\n        x = x * x\n    return 1", "16384 bits"),
+                       ("return '{:{}}'.format(1, 999999999)", "written in the template"),
+                       ("return '%*d' % (999999999, 1)", "written in the template"),
+                       ("return sum([[1]] * 10, [])", "adds numbers"),
+                       ("a, b = range(10 ** 12)\n    return a", "expected 2 values")]:
+        with pytest.raises(ScriptError) as e:
+            run(f"def main():\n    {body}\n", fuel=200_000)
+        assert said in str(e.value), body
+
+
+def test_a_loop_over_a_huge_range_is_walked_as_it_goes_and_small_work_costs_what_it_did():
+    assert run("def main():\n    for i in range(10 ** 12):\n        if i == 3:\n            return i\n") == 3
+    assert run("def main():\n    return 10 ** 12 - 1 in range(10 ** 12)\n") is True
+    s = Script("def main():\n    xs = sorted([3, 1, 2])\n    return [xs, '%3d' % 7, f'{3.14159:.2f}', "
+               "list(enumerate('ab')), 2 ** 64 % 7, 'abc'.replace('b', 'xx'), {(1, 2): 'a'}[(1, 2)]]\n")
+    assert s.call("main") == [[1, 2, 3], "  7", "3.14", [(0, "a"), (1, "b")], 2, "axxc", "a"]
+    assert s.used < 60  # nothing here walks 32 elements: fuel is one a step, as before
