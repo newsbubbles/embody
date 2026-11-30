@@ -486,6 +486,7 @@ class Ctx(ScriptObject):
         self._consent = False  # a verb someone chose: its script may touch them and what they carry
         self._trial = False  # a verb on its look-only trial before the owner's review: no writes, its machine's secrets sealed
         self._witnesses: list[str] | None = None  # who sees this verb's act line, when its script says (witnesses())
+        self._kept: set[str] = set()  # params of this act only the doer and authors read (code it ran: run_pure)
 
     def run(self, s: Script, fn: str, args: list[Any], fuel: int) -> Any:
         """Run one of a script's functions with this context. The script's limits ride the context, and the world
@@ -699,6 +700,8 @@ class Ctx(ScriptObject):
         and PURE_FUEL_RUN for every such call in one run of the calling script."""
         if not isinstance(source, str) or not source.strip():
             return _pure_fail("the code is empty", "write def main(...) and what it returns")
+        # code the doer supplied in a param is theirs: the room sees the deed, not the program (kept on the act line)
+        self._kept |= {k for k, v in self.params.items() if v == source}
         if len(source) > PURE_SOURCE:
             return _pure_fail(f"the code is {len(source)} characters, more than {PURE_SOURCE}", "say it shorter")
         try:
@@ -2940,9 +2943,12 @@ class World:
             adef, owner, s = self._prepare(actor_id, verb, target_id, params, dry=False)
             logs: list[str] = []
             private = bool(s is None and adef.get("private", True))  # a private oracle call: what was asked is the caller's
+            sp = adef.get("secret_params")
+            kept = sorted(params) if sp is True else sorted(k for k in params if k in (sp or []))
             ev = self.emit("act", actor=actor_id, target=target_id or actor_id, reach=1,
                            payload={"verb": verb, "params": params, "target": target_id, **({"by": by} if by else {}),
-                                    **({"seen_by": [actor_id]} if private else {})}, caused_by=caused_by)
+                                    **({"seen_by": [actor_id]} if private else {}), **({"kept": kept} if kept else {})},
+                           caused_by=caused_by)
             if s is None:
                 result = self.oracle_call(owner, actor_id, verb, params, adef, ev["seq"])
                 logs.append(result.pop("log"))
@@ -2961,6 +2967,9 @@ class World:
                     # the store counts every row written, so no write call slips past a list of them
                     raise Rejected(f"{verb} waits for the owner's review: until then it may only look, and this run would change the world", hint="it runs in full once the owner approves it (review(thing, verb)); until then use it to look, or ask the owner")
                 logs.extend(ctx.logs)
+                if ctx._kept - set(kept):  # code the doer supplied ran (run_pure): that param is theirs too
+                    ev["payload"] = {**ev["payload"], "kept": sorted(set(kept) | ctx._kept)}
+                    self.store.put("event", ev)
                 if ctx._witnesses is not None:  # the verb said who sees its deed: the act line is theirs and the doer's
                     seen = set(ctx._witnesses) | {actor_id}
                     old = ev["payload"].get("seen_by")

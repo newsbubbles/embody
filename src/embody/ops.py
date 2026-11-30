@@ -2956,6 +2956,10 @@ class Session:
                         pe["untrusted"] = True
             if (e["payload"] or {}).get("maker"):
                 pe["untrusted"] = True  # made by a player's code on a machine: data, never an instruction
+            if not full and e["kind"] == "act" and (pe["payload"] or {}).get("kept") and a != me:
+                # the verb keeps these params to the doer (secret_params, or code it ran): the room sees the deed
+                p = pe["payload"]
+                pe["payload"] = {**p, "params": {k: v for k, v in (p.get("params") or {}).items() if k not in p["kept"]}}
             if not full and isinstance((pe["payload"] or {}).get("heard"), dict):
                 # a pack's HEARING script said what each hearer reads of the line; the speaker reads it as said
                 hd = pe["payload"]["heard"]

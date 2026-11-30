@@ -94,3 +94,44 @@ def test_supplied_code_says_the_fuel_it_used_so_a_world_can_grade_a_lean_program
     spun = sam.act("think", params={"code": "def main(me):\n    while True:\n        pass\n", "seen": "x",
                                     "fuel": 3000})["result"]
     assert spun["ok"] is False and spun["fuel"] == 3000
+
+
+def bystander(eng):
+    gm = owner(eng)
+    gm.define_script("bid", "def apply(ctx):\n    return ctx.params.get('amount')\n")
+    gm.define_schema("bidder", extends="thinker", actions={
+        "bid": {"script": "bid", "reach": "self", "params": {"amount": "int", "lot": "str"}, "secret_params": ["amount"]},
+        "shout_bid": {"script": "bid", "reach": "self", "params": {"amount": "int"}, "secret_params": True}})
+    gm.spawn("bidder", "Hall", "Bo", state={"playable": True, "coins": 1})
+    bo = eng.session("bo")
+    bo.join("two-rooms", "Bo")
+    return bo
+
+
+def acts(seat, verb):
+    return [e["payload"] for e in seat.history(kinds=["act"], limit=50) if e["payload"]["verb"] == verb]
+
+
+def test_code_the_doer_supplied_is_theirs_the_room_sees_the_deed_not_the_program():
+    eng, w, sam = thinker()
+    bo = bystander(eng)
+    code = "def main(me):\n    return 41 + 1\n"
+    sam.act("think", params={"code": code, "seen": "the tide"})
+    theirs = acts(bo, "think")[-1]
+    assert theirs["params"] == {"seen": "the tide"} and theirs["kept"] == ["code"]
+    assert acts(sam, "think")[-1]["params"]["code"] == code  # the doer reads it all
+    stored = [e["payload"] for e in w.events(kinds=["act"], limit=50) if e["payload"]["verb"] == "think"]
+    assert stored[-1]["params"]["code"] == code  # the record keeps it, for rules and authors
+
+
+def test_a_verb_names_the_params_only_its_doer_reads():
+    eng, w, sam = thinker()
+    bo = bystander(eng)
+    sam_bo = eng.session("cal")
+    owner(eng).spawn("bidder", "Hall", "Cal", state={"playable": True, "coins": 1})
+    sam_bo.join("two-rooms", "Cal")
+    sam_bo.act("bid", params={"amount": 40, "lot": "the blue jar"})
+    sam_bo.act("shout_bid", params={"amount": 9})
+    assert acts(bo, "bid")[-1]["params"] == {"lot": "the blue jar"}
+    assert acts(bo, "shout_bid")[-1]["params"] == {}
+    assert acts(sam_bo, "bid")[-1]["params"] == {"amount": 40, "lot": "the blue jar"}
