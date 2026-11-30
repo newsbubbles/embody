@@ -64,6 +64,7 @@ main.drag { cursor:grabbing; }
 svg#svg { display:block; width:100%; height:100%; }
 #overlay { position:absolute; inset:0; pointer-events:none; z-index:2; }
 #note { position:absolute; left:50%; top:46%; transform:translate(-50%,-50%); color:var(--dim); text-align:center; max-width:360px; z-index:2; pointer-events:none; }
+#note.top { top:42px; transform:translateX(-50%); width:calc(100% - 120px); max-width:420px; }
 #scale { position:absolute; left:12px; bottom:12px; z-index:3; color:var(--dim); font-size:10.5px; pointer-events:none; display:flex; align-items:flex-end; gap:12px; }
 #scale .bar { height:6px; border:1px solid var(--dim); border-top:none; }
 #scale .north { width:18px; text-align:center; color:var(--ink); }
@@ -153,6 +154,14 @@ aside { border-left:1px solid var(--line); display:flex; flex-direction:column; 
 .tabs button.on { color:var(--ink); border-bottom-color:var(--accent); }
 .tabs button em { font-style:normal; color:var(--accent); margin-left:4px; }
 .tabs button em#an { color:var(--serious); }
+.tabs button.ctl { flex:none; width:36px; font-size:14px; letter-spacing:0; text-transform:none; }
+.tabs button.ctl:hover { color:var(--ink); }
+#sheetdock { display:none; }
+#dock { display:none; }
+body.sheet-hid { grid-template-columns:1fr; }
+body.sheet-hid aside { display:none; }
+#sheetshow { display:none; }
+body.sheet-hid #sheetshow { display:block; }
 .pane { flex:1; overflow:auto; min-height:0; display:none; }
 .pane.on { display:block; }
 .grab { display:none; }
@@ -236,13 +245,24 @@ table.z tr { cursor:pointer; }
   .brand b { max-width:140px; }
   .search { order:5; flex:1 1 100%; max-width:none; }
   #counts { display:none; }
-  aside { position:fixed; left:0; right:0; bottom:0; height:56dvh; border-left:none; border-top:1px solid var(--line2); z-index:20; transform:translateY(calc(100% - 40px)); transition:transform var(--t); }
-  aside.open { transform:none; }
+  aside { position:fixed; left:0; right:0; bottom:0; height:56dvh; border-left:none; border-top:1px solid var(--line2); z-index:20; transition:transform var(--t); }
+  body.sheet-hid aside { display:flex; transform:translateY(100%); }
+  body.sheet-dock aside { transform:translateY(calc(100% - 54px)); }
+  body.sheet-dock .tabs { display:none; }
+  body.sheet-dock #dock { display:flex; }
+  #sheetdock { display:block; }
+  #dock { align-items:center; gap:6px; height:40px; flex:none; padding:0 4px 0 12px; border-bottom:1px solid var(--line); }
+  #dock #docktitle { flex:1; min-width:0; display:flex; align-items:center; gap:8px; height:40px; background:none; border:none; padding:0; color:var(--ink); text-align:left; font:600 13px var(--display); }
+  #dock #docktitle span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #dock #docktitle small { color:var(--faint); font:400 10.5px var(--mono); flex:none; }
+  #dock #docktitle i { width:8px; height:8px; flex:none; }
+  #dock button.ctl { width:40px; height:40px; flex:none; background:none; border:none; color:var(--dim); font-size:15px; }
   .grab { display:block; height:14px; flex:none; position:relative; }
   .grab::after { content:""; position:absolute; left:50%; top:5px; width:40px; height:4px; margin-left:-20px; border-radius:2px; background:var(--line2); }
   .tabs button { height:40px; }
-  #scale { bottom:52px; } #tally { bottom:52px; max-width:58%; }
-  #scrub { bottom:50px; }
+  #scale { bottom:66px; } #tally { bottom:66px; max-width:58%; }
+  #scrub { bottom:64px; }
+  body.sheet-hid #scale, body.sheet-hid #tally { bottom:12px; } body.sheet-hid #scrub { bottom:10px; }
   #crumbs { right:52px; }
   #tools button { width:40px; height:40px; }
   .rlist li, .seat { padding:9px 12px; }
@@ -263,7 +283,7 @@ table.z tr { cursor:pointer; }
 </header>
 <main id="stage">
   <div id="crumbs"></div>
-  <div id="tools"><button id="zin" title="zoom in">+</button><button id="zout" title="zoom out">&minus;</button><button id="zfit" title="fit (double-click empty space)">&#x2922;</button><button id="up" title="up one level">&uarr;</button></div>
+  <div id="tools"><button id="zin" title="zoom in">+</button><button id="zout" title="zoom out">&minus;</button><button id="zfit" title="fit (double-click empty space)">&#x2922;</button><button id="up" title="up one level">&uarr;</button><button id="sheetshow" title="show the panel">&#x25E7;</button></div>
   <svg id="svg"><g id="view"></g></svg>
   <div id="overlay"></div>
   <div id="note"></div>
@@ -277,7 +297,8 @@ table.z tr { cursor:pointer; }
 </main>
 <aside id="side">
   <div class="grab" id="grab"></div>
-  <div class="tabs"><button data-tab="ent" class="on">entity</button><button data-tab="res">results<em id="rn"></em></button><button data-tab="evs">events<em id="an" title="refusals, script errors, deaths since you last looked"></em></button><button data-tab="seats">seats<em id="sn"></em></button></div>
+  <div id="dock"><button id="docktitle" title="open it"></button><button class="ctl" id="dockup" title="open it">&#x25B4;</button><button class="ctl" id="dockhide" title="hide the panel (the &#x25E7; button brings it back)">&times;</button></div>
+  <div class="tabs"><button data-tab="ent" class="on">entity</button><button data-tab="res">results<em id="rn"></em></button><button data-tab="evs">events<em id="an" title="refusals, script errors, deaths since you last looked"></em></button><button data-tab="seats">seats<em id="sn"></em></button><button class="ctl" id="sheetdock" title="dock it: only the title">&#x25BE;</button><button class="ctl" id="sheethide" title="hide the panel (the &#x25E7; button brings it back)">&times;</button></div>
   <div class="pane on" id="p-ent"><div class="empty">Tap something to read it here. Double-tap a place to go inside it.</div></div>
   <div class="pane" id="p-res"><div class="empty">Search to gather a set: by name, or by state (<b>hp&lt;3</b>, <b>water&lt;=2</b>, <b>faction:crew</b>, <b>is:dead</b>, <b>has:layout</b>), narrowed by type. The set gets its numbers here: mean, spread, and how far each one stands from the rest.</div></div>
   <div class="pane" id="p-evs"></div>
@@ -306,7 +327,8 @@ const W = {   // the world as the page holds it
 const V = {   // what the page shows
   view: "tree", focus: null, depth: { tree: 1, map: 2 }, sel: null, tab: "ent", expanded: new Set(), limits: new Map(),
   q: "", qt: "", hits: null, hitList: [], prevFocus: null, evFilter: "story", evMine: false, sortKey: null, sortDir: -1,
-  seenSeq: 0, alertSeen: 0, changed: new Set(), tray: null, past: null
+  seenSeq: 0, alertSeen: 0, changed: new Set(), tray: null, past: null, autoTree: false,
+  sheet: (() => { try { const s = localStorage.getItem("embody-watch-sheet"); return s === "full" || s === "dock" || s === "hid" ? s : null; } catch (e) { return null; } })()
 };
 (function readHash() {
   const h = location.hash.slice(1);
@@ -325,7 +347,7 @@ function syncControls() {
 function writeHash() {
   const p = new URLSearchParams();
   if (W.id) p.set("w", W.id);
-  if (V.view === "map") p.set("v", "map");
+  if (V.view === "map" || V.autoTree) p.set("v", "map");   // the tree standing in for a missing map keeps the ask
   if (V.focus && W.info && V.focus !== W.info.root) p.set("f", V.focus);
   if (V.sel) p.set("e", V.sel);
   if (V.past) p.set("p", Math.round(V.past.t));
@@ -586,7 +608,7 @@ function rezoom() { if (V.view !== "map") return; clearTimeout(rezoomT); rezoomT
         if (under && under.length > 1) $("tally").textContent = (under.indexOf(id) + 1) + " of " + under.length + " here: " + under.map(nameOf).map(n => short(n, 18)).join(", ") + ". Tap again for the next.";
       }
       else if (now - lastTap.t < 380 && !lastTap.id) { fit(); }
-      else { lastTap = { t: now, id: null }; openSheet(false); if (V.sel) unselect(); }
+      else { lastTap = { t: now, id: null }; if (sheetNow() === "full" && phone()) sheet("dock"); if (V.sel) unselect(); }
     } else if (drag && drag.moved) rezoom();
     drag = null;
   };
@@ -600,8 +622,14 @@ function rezoom() { if (V.view !== "map") return; clearTimeout(rezoomT); rezoomT
   $("wsel").onchange = () => { resetWorld($("wsel").value); writeHash(); poll(); };
   $("vtree").onclick = () => setView("tree"); $("vmap").onclick = () => setView("map");
   $("dless").onclick = () => setDepth(-1); $("dmore").onclick = () => setDepth(1);
-  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { setTab(b.dataset.tab); openSheet(true); });
-  $("grab").onclick = () => openSheet(!$("side").classList.contains("open"));
+  document.querySelectorAll(".tabs button[data-tab]").forEach(b => b.onclick = () => { setTab(b.dataset.tab); sheet("full"); });
+  $("grab").onclick = () => sheet(sheetNow() === "full" ? "dock" : "full");
+  $("docktitle").onclick = $("dockup").onclick = () => sheet("full");
+  $("sheetdock").onclick = () => sheet("dock");
+  $("sheethide").onclick = $("dockhide").onclick = () => sheet("hid");
+  $("sheetshow").onclick = () => sheet(phone() ? "dock" : "full");
+  matchMedia("(max-width: 760px)").addEventListener("change", () => sheet(null));
+  sheet(null);
   let qt = null;
   $("q").addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(() => { V.q = $("q").value.trim(); runSearch(true); }, 220); });
   $("q").addEventListener("keydown", ev => {
@@ -619,13 +647,14 @@ function rezoom() { if (V.view !== "map") return; clearTimeout(rezoomT); rezoomT
 })();
 function setView(v) {
   if (V.view === v) return;
-  V.view = v; syncControls();
+  V.view = v; V.autoTree = false; syncControls();
   cam().fitted = false; cam().k = 0;
   schedule(true); writeHash();
 }
 function setDepth(n) { V.depth[V.view] = Math.max(1, Math.min(8, V.depth[V.view] + n)); $("dval").textContent = V.depth[V.view]; cam().fitted = true; schedule(true); }
 function focusOn(id) {
   if (!W.ents.has(id)) return;
+  if (V.autoTree) { V.view = "map"; syncControls(); }   // the map was asked for: try it again at the new place
   V.focus = id; V.expanded.clear(); cam().fitted = true; cam().k = 0;
   if (V.hits) { V.prevFocus = null; }
   schedule(true); writeHash();
@@ -633,7 +662,7 @@ function focusOn(id) {
 function select(id, reveal) {
   // reveal: picked from the panel, so bring it into sight if it is drawn off screen
   if (id !== V.sel) V.ping = null;
-  V.sel = id; setTab("ent"); openSheet(true); panel(true); markSel(); writeHash();
+  V.sel = id; setTab("ent"); openSheet(); panel(true); markSel(); writeHash();
   if (reveal) revealSel();
 }
 function pickAt(cx, cy) {
@@ -1014,10 +1043,17 @@ function placeOverlays() {
 
 // ---------------------------------------------------------------- drawing: one entry, the view decides
 function draw() {
-  const out = V.view === "map" ? drawMap() : drawTree();
+  let out = V.view === "map" ? drawMap() : drawTree(), fell = false;
+  if (V.view === "map" && !box) {
+    // nothing here has a place on a map: show the tree instead, and go back to the map at the next place that has one
+    V.view = "tree"; V.autoTree = true; syncControls(); writeHash();
+    out = drawTree(); fell = true;
+  }
   $("view").innerHTML = out;
   if (V.view !== "map") { $("overlay").innerHTML = ""; $("scale").innerHTML = ""; $("note").textContent = ""; }
-  applyCam();
+  $("note").classList.toggle("top", V.view === "tree" && V.autoTree);   // above the tree, not on it
+  if (V.view === "tree" && V.autoTree) $("note").textContent = "No map under " + nameOf(V.focus) + ": showing the tree. Go inside a place with a map, or tap map, to see one.";
+  if (fell) fit(); else applyCam();
   crumbs();
 }
 function markSel() {
@@ -1079,7 +1115,7 @@ function runSearch(move) {
   $("rn").textContent = String(hits.length);
   if (move) {
     if (V.view === "map") { const top = lca(hits); V.depth.map = Math.max(V.depth.map, Math.min(8, Math.max(1, ...hits.map(h => depthUnder(h, top))))); $("dval").textContent = V.depth.map; }
-    setTab("res"); openSheet(true);
+    setTab("res"); openSheet();
     cam().fitted = true; draw(); fitHits();
   } else draw();
   if (V.tab === "res") panel(true);
@@ -1159,9 +1195,31 @@ function strip(st, me) {
 
 // ---------------------------------------------------------------- the side panel
 function setTab(t) { V.tab = t; document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t)); document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "p-" + t)); panel(true); }
-function openSheet(on) { $("side").classList.toggle("open", on); }
+function phone() { return matchMedia("(max-width: 760px)").matches; }
+function sheetNow() {
+  // full, docked (a phone only: the title bar) or hidden. A phone starts docked, a wide screen full; a choice is kept.
+  const s = V.sheet || (phone() ? "dock" : "full");
+  return s === "dock" && !phone() ? "full" : s;
+}
+function sheet(s) {
+  if (s) { V.sheet = s; try { localStorage.setItem("embody-watch-sheet", s); } catch (e) {} }
+  const now = sheetNow();
+  ["full", "dock", "hid"].forEach(k => document.body.classList.toggle("sheet-" + k, now === k));
+  dockTitle();
+  if (s && W.info && !phone()) { if (cam().fitted) fit(); else if (V.view === "map") placeOverlays(); }   // the stage changed width
+}
+function openSheet() { sheet(null); }   // something new to read: the panel stays as the viewer left it
+function dockTitle() {
+  const el = $("docktitle"); if (!el) return;
+  const e = V.tab === "ent" && V.sel ? ent(V.sel) : null;
+  if (e) { const kd = kindOf(e.type); el.innerHTML = `<i class="kd-${kd}"></i><span>${esc(label(e))}</span><small>${esc(e.type)}</small>`; return; }
+  const names = { ent: "nothing picked", res: "results", evs: "events", seats: "seats" };
+  const n = V.tab === "res" ? $("rn").textContent : V.tab === "seats" ? $("sn").textContent : "";
+  el.innerHTML = `<span>${esc(names[V.tab] || V.tab)}</span>${n ? `<small>${esc(n)}</small>` : ""}`;
+}
 function panel(force) {
   if (!W.info) return;
+  if (force) dockTitle();
   if (V.tab === "ent") { if (force) paneEntity(); }
   else if (V.tab === "res") { if (force) paneResults(); }
   else if (V.tab === "evs") paneEvents();
