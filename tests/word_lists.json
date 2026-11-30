@@ -1344,10 +1344,15 @@
     "why": "the engine's own refusal event kinds a part's hand reads in history",
     "sample": "act_refused, program_refused"
   },
-  "src/embody/world.py:28f0d0c25f": {
+  "src/embody/world.py:141f7ddfd5": {
     "kind": "contract",
     "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
-    "sample": "BODY_KEYS, CHRONICLE_NEWS, CHRONICLE_ROUTINE, DELIVERY, RELEASE_CLEARS, SPEECH_KEYS, WAYS_OUT"
+    "sample": "BODY_KEYS, CHRONICLE_NEWS, CHRONICLE_ROUTINE, DELIVERY, HEARING, RELEASE_CLEARS, SPEECH_KEYS, WAYS_OUT"
+  },
+  "src/embody/world.py:32253b5681": {
+    "kind": "contract",
+    "why": "payload fields a HEARING script may not change: the line's addressee and tone, and the engine's own visibility marks (far, near, low, loud, wall, away, seen_by) and the readings themselves",
+    "sample": "away, far, heard, loud, low, near, seen_by, to, tone, wall"
   },
   "src/embody/world.py:6351fcc9ee": {
     "kind": "contract",

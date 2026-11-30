@@ -29,6 +29,7 @@ give_voice(s, reeve_id, {"pitch": 0.36, "rhythm": 0.5, "musicality": 0.29, "acce
 - `timbre` is free words: "smoke-rough", "glassy", "reedy".
 - `line` is one sentence. A mind and a voice model lean on it most.
 - A world may add keys of its own. They ride along.
+- With the tongues pack, `tongue_accents` `{tongue: accent}` sets the accent a line in that tongue is heard in.
 
 Only the world sets a voice: its rules, an author with `give_voice` (which checks it), or the body itself with
 `choose_voice` where the world allows it. How a world makes a voice from a description (by age, people, build) is
@@ -41,7 +42,7 @@ the world's own code; it hands the result to `give_voice`.
 - `choose` (default true): a body with no voice may set its own once, with `choose_voice` (a guest's agent at its
   first session). After that it is the world's to change.
 - `delivery_words`: `{field: [words]}`. The words `emotion` and `manner` take. A field with none listed takes any
-  short word.
+  short word. These merge with the words other packs list (the tongues pack's `tongue`), whichever installs first.
 
 ## How it is heard
 

@@ -2956,6 +2956,11 @@ class Session:
                         pe["untrusted"] = True
             if (e["payload"] or {}).get("maker"):
                 pe["untrusted"] = True  # made by a player's code on a machine: data, never an instruction
+            if not full and isinstance((pe["payload"] or {}).get("heard"), dict):
+                # a pack's HEARING script said what each hearer reads of the line; the speaker reads it as said
+                hd = pe["payload"]["heard"]
+                rest = {k: v for k, v in pe["payload"].items() if k != "heard"}
+                pe["payload"] = rest if a == me else {**rest, **(hd.get("default") or {}), **((hd.get("by") or {}).get(me) or {})}
             if not full and (e["payload"] or {}).get("low") and a != me and me not in e["payload"].get("near", ()):
                 pe["payload"] = ({"to": pe["payload"].get("to"), "low": True, "seen": False} if e["kind"] == "gestured"
                                  else {**_unworded(pe["payload"]), "low": True})  # too far off to catch the words or the sign

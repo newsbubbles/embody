@@ -96,3 +96,45 @@ def test_ctx_within_reaches_across_places_on_one_map():
     assert [(x["id"], x["metres"], x["bearing"], x["place"]) for x in near] == [
         (i["Guard"], 2.0, 90.0, i["Hall"]), (i["Prisoner"], 18.0, 270.0, i["Cell"])]
     assert [x["id"] for x in s.act("listen", params={"m": 10})["result"]["near"]] == [i["Guard"]]
+
+
+MUFFLE = '''
+def heard(ctx, line):
+    if line["text"] == "boom":
+        return {"default": {"text": [][1]}}
+    if line["text"] == "sly":
+        return {"default": {"to": "nobody"}}
+    if line["text"] == "plain":
+        return None
+    return {"default": {"text": "(muffled)", "through": "the bars"}, "by": {line["to"]: {"text": line["text"]}} if line["to"] else {}}
+'''
+
+
+def test_a_hearing_script_says_what_each_hearer_reads_of_a_line():
+    eng, w, i = engine_with_two_rooms()
+    w.set_meta({"pack_declares": {"bars": {"HEARING": ["muffle"]}}})
+    gm = eng.session("gm", capabilities=[AUTHOR])
+    gm.use("two-rooms")
+    gm.define_script("muffle", MUFFLE)
+    gm.move("Guard", "Cell")
+    p, g = eng.session("p"), eng.session("g")
+    p.join("two-rooms", "Prisoner")
+    g.join("two-rooms", "Guard")
+    said = p.say("let me out")["event"]["payload"]
+    assert said["text"] == "let me out" and "through" not in said  # the speaker reads it as said
+    heard = g.history(kinds=["say"], limit=5)[-1]["payload"]
+    assert heard["text"] == "(muffled)" and heard["through"] == "the bars" and "heard" not in heard
+    assert g.history(kinds=["say"], text="let me out") == []  # the words are not there to find
+    p.say("you there", to=i["Guard"])
+    assert g.history(kinds=["say"], limit=5)[-1]["payload"]["text"] == "you there"  # its own reading for the guard
+    p.say("plain")
+    assert g.history(kinds=["say"], limit=5)[-1]["payload"]["text"] == "plain"
+    whole = next(e for e in gm.history(kinds=["say"], limit=10) if e["payload"]["text"] == "let me out")["payload"]
+    # an author reads the line as said and every reading of it
+    assert whole["heard"]["default"]["text"] == "(muffled)"
+    with pytest.raises(Rejected, match="may not change") as r:
+        p.say("sly")
+    assert r.value.code == "script_error"
+    with pytest.raises(Rejected, match="muffle failed") as r:
+        p.say("boom")
+    assert r.value.code == "script_error"

@@ -224,8 +224,11 @@ NEAR_PLACES = 200
 # a line's `delivery` may name ({field: "words" or "number"}). install_pack keeps them in the world's meta under
 # `pack_declares`; World.declared merges them.
 PACK_DECLARES = ("BODY_KEYS", "CHRONICLE_ROUTINE", "CHRONICLE_NEWS", "WAYS_OUT", "RELEASE_CLEARS", "SPEECH_KEYS",
-                 "DELIVERY")
+                 "DELIVERY", "HEARING")
 DELIVERY_WORD_MAX = 40  # one delivery word or short phrase, when the world lists none
+HEARING_FUEL = 200_000  # one HEARING script's budget for one line: a room of hearers
+# what a HEARING script may not change for a reader: who the line was to, and the engine's own marks
+HEARING_KEPT = frozenset({"to", "far", "near", "low", "loud", "heard", "seen_by", "wall", "away", "tone"})
 
 
 class EntityView(ScriptObject):
@@ -3286,6 +3289,7 @@ class World:
                 payload.update(loud=True, tone="shout")
             if far := self.out_of_earshot(who, to, loud or reach > 1):
                 payload["far"] = far
+        said = reach  # as the speaker gave it: 1 the room, 2 the place above it too
         if to:
             payload["to"] = to
             target = to
@@ -3294,6 +3298,7 @@ class World:
             reach = reach - 1 if reach > 0 else reach
         else:
             target = who
+        self._hearing(who, payload, said, e["parent_id"])
         ev = self.emit("say", actor=who, target=target, reach=reach, payload=payload, caused_by=caused_by)
         if to and to != who:
             self._answer_away(to, who, ev["seq"], text)
@@ -3313,6 +3318,55 @@ class World:
         if low:
             payload.update(low=True, near=self.low_near(who, to))
         return self.emit("gestured", actor=who, target=who, reach=reach, payload=payload, caused_by=caused_by)
+
+    def _hearing(self, who: str, payload: dict[str, Any], reach: int, place: str | None) -> None:
+        """Let the packs that declare HEARING scripts say what each hearer reads of a line (a tongue someone does not
+        know, a voice heard through a wall): each script's `heard(ctx, line)` gets the line {text, to, delivery,
+        speaker, reach (1 the room, 2 the place above it too), low, loud, place} and returns None, or {default: {...}, by: {body id: {...}}}. A reader sees
+        the payload with `default` laid over it and then their own `by` entry; the speaker always sees it as said.
+        The engine reads none of it: which fields change and why is the pack's."""
+        names = sorted(self.declared("HEARING"))
+        if not names:
+            return
+        line = {"text": payload["text"], "to": payload.get("to"), "delivery": payload.get("delivery"),
+                "speaker": payload.get("speaker"), "reach": reach, "low": bool(payload.get("low")),
+                "loud": bool(payload.get("loud")), "place": place}
+        default: dict[str, Any] = {}
+        by: dict[str, dict[str, Any]] = {}
+
+        def fields(o: Any, name: str) -> dict[str, Any]:
+            if o is None:
+                return {}
+            if not isinstance(o, dict) or any(not isinstance(k, str) or k in HEARING_KEPT for k in o):
+                raise Rejected(f"the line could not be said: {name} gave a hearer something it may not change",
+                               code="script_error", hint="heard() returns {default: {field: value}, by: {id: {field: "
+                               "value}}}; it may not change " + ", ".join(sorted(HEARING_KEPT)))
+            return o
+
+        for name in names:
+            sc = self.script(name)
+            if not sc.has("heard"):
+                continue
+            seq = self.store.next_seq(self.id)
+            ev = {"seq": seq, "t": self.t, "kind": "say", "actor_id": who, "target_id": None, "payload": line,
+                  "path": []}
+            ctx = Ctx(self, actor=who, target=None, owner=who, params=None, event=_event_view(ev), verb=None,
+                      caused_by=None, seed=self._seed_for(seq, f"heard:{name}"))
+            try:
+                out = ctx.run(sc, "heard", [ctx, line], fuel=HEARING_FUEL)
+            except ScriptError as err:
+                raise Rejected(f"the line could not be said: {name} failed: {err.reason}", code="script_error",
+                               hint=err.hint or "the world's HEARING script broke; its owner can see why") from None
+            if out is None:
+                continue
+            if not isinstance(out, dict):
+                raise Rejected(f"the line could not be said: {name} returned {type(out).__name__}",
+                               code="script_error", hint="heard() returns None or {default: {...}, by: {...}}")
+            default.update(fields(out.get("default"), name))
+            for rid, o in (out.get("by") or {}).items():
+                by.setdefault(str(rid), {}).update(fields(o, name))
+        if default or by:
+            payload["heard"] = {"default": default, "by": by}
 
     def _voiced(self, who: str, delivery: Any) -> dict[str, Any]:
         """What a line or a sign carries beside its words: `speaker`, the body's own SPEECH_KEYS, and `delivery`."""

@@ -52,8 +52,10 @@ def install_rules(s, root, accents=None, choose=True, delivery_words=None):
         accents = {str(a): {} for a in accents}
     rules = {"accents": {str(k): dict(v or {}) for k, v in (accents or {}).items() if not str(k).startswith("_")},
              "choose": bool(choose)}
-    s.patch(root, {"voice_rules": rules, "delivery_words": {str(k): [str(w) for w in v]
-                                                            for k, v in (delivery_words or {}).items()} or None})
+    changes = {"voice_rules": rules}
+    if delivery_words:  # merged with the words other packs list (the tongues pack's `tongue`), never in their place
+        changes["delivery_words"] = {str(k): [str(w) for w in v] for k, v in delivery_words.items()}
+    s.patch(root, changes)
 
 
 def problems(voice, rules):
