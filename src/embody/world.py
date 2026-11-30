@@ -12,7 +12,7 @@ import json
 import random
 import re
 import time
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from .script import Script, ScriptError, ScriptObject
 from .store import Store
@@ -211,6 +211,11 @@ BODY_KEYS = frozenset({"sheet", "attributes", "skills", "xp", "body", "wits", "w
 
 # The most beats a long step replays in a world that catches up (meta `catch_up`): past it, the rest skip ahead
 CATCH_UP_MAX = 20000
+
+# What one body witnessed is read from the log a window at a time (LOCATED_WINDOW rows), prefiltered by SQLite to the
+# body and the places it stood in, while those are at most NEAR_PLACES: a long log costs a body what it saw, not the log
+LOCATED_WINDOW = 2000
+NEAR_PLACES = 200
 
 # What a pack's pack.py may declare for the engine to read back, so the core names no pack's mechanics: body keys only
 # the rules write (BODY_KEYS), the chronicle's routine and news kinds, a condition's way out ({condition: text}), and
@@ -1671,13 +1676,18 @@ class World:
         out = [id]
         stack = [id]
         while stack:
-            for c in self.children(stack.pop()):
-                out.append(c["id"])
-                stack.append(c["id"])
+            for c in self.store.child_ids(self.id, stack.pop()):  # ids alone: a whole subtree is read, never decoded
+                out.append(c)
+                stack.append(c)
         return out
 
     def find(self, type: str | None = None, under: str | None = None, parent: str | None = None,
-             name: str | None = None, state: dict[str, Any] | None = None, limit: int | None = 50) -> list[dict[str, Any]]:
+             name: str | None = None, state: dict[str, Any] | None = None, limit: int | None = 50, offset: int = 0,
+             keep: Callable[[dict[str, Any]], bool] | None = None) -> list[dict[str, Any]]:
+        """Matches oldest first: `offset` of them skipped, then at most `limit` (None: all). `keep` is one more test on
+        a decoded row (what a viewer may see), counted before the offset. It reads rows one at a time and stops once
+        the page is full; a row the type or `under` rules out, or one skipped by the offset with nothing to test, is
+        never decoded, so a page costs about what it returns, not what the world holds."""
         where = ["world_id=?"]
         params: list[Any] = [self.id]
         if parent:
@@ -1686,15 +1696,33 @@ class World:
         if name:
             where.append("lower(name) LIKE ?")
             params.append(f"%{name.lower()}%")
-        rows = self.store.query("entity", " AND ".join(where), params, order="created_seq")
-        if type:
-            rows = [r for r in rows if self.is_a(r["type"], type)]
-        if under:
-            ids = set(self.subtree_ids(under))
-            rows = [r for r in rows if r["id"] in ids and r["id"] != under]
-        if state:
-            rows = [r for r in rows if all(r["state"].get(k) == v for k, v in state.items())]
-        return rows[:limit]
+        ids = set(self.subtree_ids(under)) - {under} if under else None
+        kinds: dict[str, bool] = {}
+        out: list[dict[str, Any]] = []
+        skip = max(0, int(offset))
+        for raw in self.store.scan("entity", " AND ".join(where), params, order="created_seq"):
+            if limit is not None and len(out) >= limit:
+                break
+            if ids is not None and raw["id"] not in ids:
+                continue
+            if type:
+                if raw["type"] not in kinds:
+                    kinds[raw["type"]] = self.is_a(raw["type"], type)
+                if not kinds[raw["type"]]:
+                    continue
+            if not state and keep is None and skip:
+                skip -= 1
+                continue
+            r = self.store.decode("entity", raw)
+            if state and not all(r["state"].get(k) == v for k, v in state.items()):
+                continue
+            if keep is not None and not keep(r):
+                continue
+            if skip:
+                skip -= 1
+                continue
+            out.append(r)
+        return out
 
     def edges(self, id: str, relation: str | None = None, direction: str = "both") -> list[dict[str, Any]]:
         clauses = []
@@ -2290,7 +2318,8 @@ class World:
         where, params = self._event_where(since, until, kinds, skip, actor, between, text)
         offset = max(0, int(offset or 0))
         if touching:
-            rows = self._located(touching, self.store.query("event", where, params, order="seq"))
+            more, more_params = self._near(touching, since)
+            rows = self._located_window(touching, where + more, params + more_params, limit + offset, newest)
             if newest:
                 rows = rows[:len(rows) - offset] if offset else rows
                 return rows[-limit:]
@@ -2324,6 +2353,43 @@ class World:
             where += " AND payload LIKE ? ESCAPE '!'"  # a prefilter: the reader's view checks the words again
             params.append("%" + re.sub(r"([%_!])", r"!\1", str(text)) + "%")
         return where, params
+
+    def _near(self, who: str, since: int) -> tuple[str, list[Any]]:
+        """A prefilter, read by SQLite without decoding a row: the events `who` did, or whose path names it or a place
+        it stood in after `since` (where it is now, and each end of its moves since). _located then keeps what it
+        really witnessed, so this keeps a little more, never less. Empty when it stood in too many places to name."""
+        e = self.get(who)
+        places = {e["parent_id"]} if e and e["parent_id"] else set()
+        for m in self.store.query("event", "world_id=? AND actor_id=? AND kind='moved' AND seq>?", (self.id, who, since)):
+            places.update(x for x in (m["payload"].get("from"), m["payload"].get("to")) if isinstance(x, str))
+        if len(places) > NEAR_PLACES:
+            return "", []
+        ids = [who] + sorted(places)
+        return (" AND (actor_id=? OR " + " OR ".join("instr(path, ?) > 0" for _ in ids) + ")",
+                [who] + [json.dumps(i, ensure_ascii=False) for i in ids])  # an id as the stored path writes it
+
+    def _located_window(self, who: str, where: str, params: list[Any], want: int,
+                        newest: bool) -> list[dict[str, Any]]:
+        """_located over the log in windows of LOCATED_WINDOW rows, from the newest end when `newest`, until `want`
+        are kept: a body's last few events cost a window or two, not the whole log. Oldest first."""
+        out: list[dict[str, Any]] = []
+        edge: int | None = None
+        while len(out) < want:
+            more, extra = ("", []) if edge is None else ((" AND seq<?", [edge]) if newest else (" AND seq>?", [edge]))
+            rows = self.store.query("event", where + more, params + extra, order="seq DESC" if newest else "seq",
+                                    limit=LOCATED_WINDOW)
+            if not rows:
+                break
+            if newest:
+                rows.reverse()
+                edge = rows[0]["seq"]
+                out = self._located(who, rows) + out
+            else:
+                edge = rows[-1]["seq"]
+                out += self._located(who, rows)
+            if len(rows) < LOCATED_WINDOW:
+                break
+        return out
 
     def _located(self, who: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Keep the events `who` could have witnessed: its own, those on its path, and those in the place it

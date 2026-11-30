@@ -11,7 +11,7 @@ import json
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS world (
@@ -330,6 +330,28 @@ class Store:
                 sql += f" OFFSET {int(offset)}"
         cur = self.conn.execute(sql, list(params))
         return [self._decode(table, r) for r in cur.fetchall()]
+
+    def scan(self, table: str, where: str = "", params: Iterable[Any] = (), order: str = "") -> Iterator[sqlite3.Row]:
+        """The rows one at a time and undecoded, so a caller that stops early or skips a row never pays for reading
+        its JSON. decode(table, row) reads one."""
+        sql = f"SELECT * FROM {table}"
+        if where:
+            sql += " WHERE " + where
+        if order:
+            sql += " ORDER BY " + order
+        cur = self.conn.execute(sql, list(params))
+        try:
+            yield from cur
+        finally:
+            cur.close()
+
+    def decode(self, table: str, row: sqlite3.Row) -> dict[str, Any]:
+        return self._decode(table, row)
+
+    def child_ids(self, world_id: str, id: str) -> list[str]:
+        """The ids of an entity's children, oldest first, without decoding any of them."""
+        return [r[0] for r in self.conn.execute("SELECT id FROM entity WHERE world_id=? AND parent_id=? "
+                                                "ORDER BY created_seq", (world_id, id))]
 
     def count(self, table: str, where: str = "", params: Iterable[Any] = ()) -> int:
         sql = f"SELECT COUNT(*) FROM {table}"

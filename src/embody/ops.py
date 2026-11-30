@@ -3302,15 +3302,21 @@ class Session:
             me = self._me()
             scope = w.need(me)["parent_id"] or me
             under = under or scope
-        rows = w.find(type=type, name=name, under=self._resolve(under) if under else None,
-                      parent=self._resolve(parent) if parent else None, state=state, limit=None)
         plot = self._plot()
-        rows = [r for r in rows if not r["state"].get("hidden") or (self._privileged() and self._sees(r["id"], plot))]
-        if self._reader():
-            # what anyone may read, and a state filter only on keys anyone reads: never an oracle on a secret
-            rows = [r for r in rows if self._reader_sees(r["id"])
-                    and all(k in self._visible_state(r) for k in (state or {}))]
-        return [self._card(r) for r in rows[offset:offset + limit]]
+        privileged, reader = self._privileged(), self._reader()
+
+        def keep(r: dict[str, Any]) -> bool:
+            if r["state"].get("hidden") and not (privileged and self._sees(r["id"], plot)):
+                return False
+            # a reader: what anyone may read, and a state filter only on keys anyone reads: never an oracle on a secret
+            return not reader or (self._reader_sees(r["id"]) and all(k in self._visible_state(r) for k in (state or {})))
+
+        # a host's hand with no `under` sees every row, so the page is cut by the world's own read, which stops early
+        everything = privileged and not self.limits.get("under")
+        rows = w.find(type=type, name=name, under=self._resolve(under) if under else None,
+                      parent=self._resolve(parent) if parent else None, state=state, limit=limit, offset=offset,
+                      keep=None if everything else keep)
+        return [self._card(r) for r in rows]
 
     def history(self, since: int = 0, until: int | None = None, kinds: list[str] | None = None,
                 touching: str | None = None, limit: int = 50, newest: bool = False, between: str | None = None,

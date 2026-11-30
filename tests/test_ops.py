@@ -203,6 +203,32 @@ def test_find_pages_and_refuses_a_limit_it_cannot_meet():
     assert [e["name"] for e in first + rest] == [f"Pebble {n:03d}" for n in range(120)]
 
 
+def test_find_pages_count_only_what_the_viewer_sees_and_a_page_reads_about_what_it_returns():
+    eng, w, i = engine_with_two_rooms()
+    gm = eng.session("gm", capabilities=[AUTHOR])
+    gm.use("two-rooms")
+    for n in range(60):
+        gm.spawn("thing", "Hall", name=f"Pebble {n:02d}", state={"hidden": n % 3 == 0, "even": n % 2 == 0})
+    seen = [f"Pebble {n:02d}" for n in range(60) if n % 3]
+    inv = gm.invite("observer", label="reader", limits={"under": "Hall"})
+    s = eng.session_for_token(inv["token"])
+    s.use("two-rooms")
+    # a reader's pages are cut from what it may see, so they meet end to end with nothing hidden in the count
+    pages = [e["name"] for off in (0, 7, 14, 21, 28, 35) for e in s.find(name="Pebble", limit=7, offset=off)]
+    assert pages == seen
+    assert [e["name"] for e in s.find(name="Pebble", state={"even": True}, limit=5, offset=5)] == \
+        [x for x in seen if int(x[-2:]) % 2 == 0][5:10]
+    # the host sees every one, and its last page reads the rows it skips without decoding them
+    decoded = []
+    real = w.store.decode
+    w.store.decode = lambda table, row: decoded.append(row["id"]) or real(table, row)
+    try:
+        tail = gm.find(name="Pebble", limit=10, offset=50)
+    finally:
+        w.store.decode = real
+    assert [e["name"] for e in tail] == [f"Pebble {n:02d}" for n in range(50, 60)] and len(decoded) == 10
+
+
 def test_introduce_brings_a_thing_in_with_a_past():
     eng, w, i = engine_with_two_rooms()
     gm = eng.session("gm", capabilities=[AUTHOR])
