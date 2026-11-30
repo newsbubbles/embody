@@ -328,7 +328,8 @@ const V = {   // what the page shows
   view: "tree", focus: null, depth: { tree: 1, map: 2 }, sel: null, tab: "ent", expanded: new Set(), limits: new Map(),
   q: "", qt: "", hits: null, hitList: [], prevFocus: null, evFilter: "story", evMine: false, sortKey: null, sortDir: -1,
   seenSeq: 0, alertSeen: 0, changed: new Set(), tray: null, past: null, autoTree: false,
-  sheet: (() => { try { const s = localStorage.getItem("embody-watch-sheet"); return s === "full" || s === "dock" || s === "hid" ? s : null; } catch (e) { return null; } })()
+  hidFrom: null,   // what the panel was before it was hidden: the next pick brings that back
+  sheet: (() => { try { const s = localStorage.getItem("embody-watch-sheet"); return s === "full" || s === "dock" ? s : null; } catch (e) { return null; } })()
 };
 (function readHash() {
   const h = location.hash.slice(1);
@@ -627,7 +628,7 @@ function rezoom() { if (V.view !== "map") return; clearTimeout(rezoomT); rezoomT
   $("docktitle").onclick = $("dockup").onclick = () => sheet("full");
   $("sheetdock").onclick = () => sheet("dock");
   $("sheethide").onclick = $("dockhide").onclick = () => sheet("hid");
-  $("sheetshow").onclick = () => sheet(phone() ? "dock" : "full");
+  $("sheetshow").onclick = () => openSheet();
   matchMedia("(max-width: 760px)").addEventListener("change", () => sheet(null));
   sheet(null);
   let qt = null;
@@ -1202,13 +1203,19 @@ function sheetNow() {
   return s === "dock" && !phone() ? "full" : s;
 }
 function sheet(s) {
-  if (s) { V.sheet = s; try { localStorage.setItem("embody-watch-sheet", s); } catch (e) {} }
+  // hidden lasts until the next thing to read; full and docked are the viewer's choice, kept in this browser
+  if (s === "hid" && sheetNow() !== "hid") V.hidFrom = sheetNow();
+  if (s) { V.sheet = s; if (s !== "hid") { try { localStorage.setItem("embody-watch-sheet", s); } catch (e) {} } }
   const now = sheetNow();
   ["full", "dock", "hid"].forEach(k => document.body.classList.toggle("sheet-" + k, now === k));
   dockTitle();
   if (s && W.info && !phone()) { if (cam().fitted) fit(); else if (V.view === "map") placeOverlays(); }   // the stage changed width
 }
-function openSheet() { sheet(null); }   // something new to read: the panel stays as the viewer left it
+function openSheet() {
+  // something new to read (a pick, a search, the show button): a hidden panel comes back as it was before it hid;
+  // an open one stays as the viewer left it, full or docked
+  if (sheetNow() === "hid") sheet(V.hidFrom || (phone() ? "dock" : "full")); else sheet(null);
+}
 function dockTitle() {
   const el = $("docktitle"); if (!el) return;
   const e = V.tab === "ent" && V.sel ? ent(V.sel) : null;
