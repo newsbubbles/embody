@@ -135,3 +135,33 @@ def test_a_verb_names_the_params_only_its_doer_reads():
     assert acts(bo, "bid")[-1]["params"] == {"lot": "the blue jar"}
     assert acts(bo, "shout_bid")[-1]["params"] == {}
     assert acts(sam_bo, "bid")[-1]["params"] == {"amount": 40, "lot": "the blue jar"}
+
+
+def test_a_verb_queues_its_doer_s_own_next_deed_and_a_refusal_comes_back_to_the_body():
+    eng, w, sam = thinker()
+    gm = owner(eng)
+    gm.define_script("plan_ahead", "def apply(ctx):\n    return ctx.later(60, ctx.params.get('then'))\n")
+    gm.define_script("rested", "def apply(ctx):\n    ctx.patch(ctx.actor, {'rested': True})\n")
+    gm.define_script("rule_later", "def apply(ctx):\n    ctx.later(5, 'rest')\n")
+    gm.define_schema("planner", extends="thinker", actions={
+        "plan_ahead": {"script": "plan_ahead", "reach": "self", "params": {"then": "str"}},
+        "rest": {"script": "rested", "reach": "self"}})
+    gm.spawn("planner", "Hall", "Ida", state={"playable": True})
+    ida = eng.session("ida")
+    ida.join("two-rooms", "Ida")
+    ida.act("plan_ahead", params={"then": "rest"})
+    w.step(30)
+    assert not w.find(name="Ida")[0]["state"].get("rested")
+    w.step(40)  # held by a seat, all the same: the deed is her own
+    assert w.find(name="Ida")[0]["state"]["rested"] is True
+    ida.act("plan_ahead", params={"then": "fly"})
+    w.step(70)
+    refused = [e["payload"] for e in ida.history(kinds=["deed_refused"], limit=10)]
+    assert refused and refused[-1]["verb"] == "fly" and refused[-1]["reason"]
+    s = w.script("rule_later")
+    from embody.world import Ctx
+    ctx = Ctx(w, actor=w.find(name="Ida")[0]["id"], target=None, owner=None, params=None, event=None, verb=None,
+              caused_by=None, seed=1)
+    with pytest.raises(Rejected) as e:
+        ctx.run(s, "apply", [ctx], fuel=1000)  # a rule (no chosen verb) queues no deed of anyone's
+    assert "doer's own next deed" in e.value.reason

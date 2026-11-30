@@ -135,6 +135,28 @@ def along_at(w: "World", lay: Any) -> list[float] | None:
     return [round(c, 2) for c in pts[-1]]
 
 
+def on_way(w: "World", e: dict[str, Any], me: bool = False) -> dict[str, Any] | None:
+    """A body walking a way (layout `along` with a `to`), as perceive shows it: {toward: the next place its walk
+    crosses into}; to the walker also {to: where its walk ends, arrives_in: world seconds left}. None when it is not
+    walking."""
+    lay = e["state"].get("layout")
+    al = lay.get("along") if isinstance(lay, dict) else None
+    if not isinstance(al, dict) or not al.get("to") or al.get("stop") is not None:
+        return None
+    try:
+        left = float(al["t1"]) - w.t
+    except (KeyError, TypeError, ValueError):
+        return None
+    if left <= 0:
+        return None
+    nxt = w.get(str(al["to"]))
+    out: dict[str, Any] = {"toward": nxt["name"] if nxt else None}
+    if me:
+        end = w.get(str(al.get("dest") or al["to"]))
+        out.update({"to": end["name"] if end else None, "arrives_in": round(left)})
+    return out
+
+
 def _room(w: "World", parent: str | None) -> dict[str, Any]:
     """A container's extent as its contents see it: its layout, unless it starts a frame (its own spot and shape are
     in the frame above, not the one its contents are in)."""
@@ -384,7 +406,8 @@ def stepped(w: "World", eid: str, change: dict[str, Any], caused_by: int | None 
     """Write a step or a turn ({at?, heading?}) to a body's own layout and tell its place: a quiet `stepped {at, frame,
     heading?, from}` to everyone there, `from` the layout it had ({at, heading}, for the viewer's rewind). The step is
     its own record: no `patched` beside it (a herd on a 30-second tick wrote two events a step). Returns the event and
-    the frame. No transaction of its own."""
+    the frame. No transaction of its own. A body walking a way stops its walk first, where it is."""
+    w.halt_on_way(eid, eid, None, "stepped", caused_by)
     was = dict(_layout(w, eid))
     w.patch(eid, {"layout": geo.merge(dict(was), change)}, actor=eid, replace=True, caused_by=caused_by, log=False)
     frame = frame_of(w, eid)

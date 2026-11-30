@@ -465,6 +465,7 @@ class Ctx(ScriptObject):
         "emit", "say", "gesture", "witnesses", "schedule", "act", "reject", "stop", "log", "set_rule", "clear_rule", "knows_way", "ways", "day_seconds", "offer_seat", "withdraw_seat", "move_seat", "strike_wait", "mark_strike", "embodied", "acted_at", "event_at", "quiet", "locked", "shut", "remember",
         "count", "split", "merge", "transfer", "bulk", "load", "may", "member", "chmod", "chown", "rename",
         "may_write_sheet", "named_entry", "mark", "unmark", "regrow", "step", "leak", "run_pure",
+        "later", "halt", "check_act",
     )
 
     def __init__(self, world: "World", *, actor: str | None, target: str | None, owner: str | None,
@@ -1302,7 +1303,8 @@ class Ctx(ScriptObject):
         self._hold(who)
         if w.get(who) is None:
             return {"ok": False, "reason": f"no body {who!r}", "hint": "find() the body first"}
-        if w.embodied(who) is not None:
+        if w.embodied(who) is not None and not (who == self._actor and self._consent):
+            # a verb its doer chose may lead to another of the doer's own (a walk's next step through a door)
             return {"ok": False, "reason": f"someone holds {w.get(who)['name']}: it acts for itself",
                     "hint": "a rule drives only a body nobody holds; check embodied() first"}
         if w._rule_acts >= _RULE_ACT_CHAIN:
@@ -1318,6 +1320,41 @@ class Ctx(ScriptObject):
             w._rule_acts -= 1
         self.logs.extend(r.get("logs") or [])
         return {"ok": True, "verb": r["verb"], "target": r["target"], "result": r["result"]}
+
+    def later(self, after: Any, verb: Any, target: Any = None, params: Any = None) -> str:
+        """Queue one of the doer's own verbs to run `after` world seconds from now, as its own deed: held to every
+        check its act meets then, whoever holds the body (a walk's next step, the second half of a long task). Only
+        from inside a verb the doer chose (its apply or finish). A refusal then comes to the body as `deed_refused`
+        {verb, target, reason, hint}. Returns the timer's id; a walk keeps it in its `along` so a halt cancels it."""
+        self._no_frame("queues no deeds")
+        if self._trial:
+            raise Rejected("this verb waits for the owner's review: until then it may only look", hint="it runs in full once the owner approves it")
+        if not (self._consent and self._actor and self.verb):
+            raise Rejected("ctx.later queues the doer's own next deed, from inside one of its verbs",
+                           hint="a rule that acts later uses ctx.schedule and a rule of its own")
+        if isinstance(after, bool) or not isinstance(after, (int, float)) or not 0 <= after < float("inf"):
+            raise Rejected("after is world seconds from now, 0 or more", hint="ctx.later(60, verb)")
+        return self._w.schedule(float(after), "deed", entity=self._actor, caused_by=self._caused_by, log=False,
+                                payload={"verb": str(verb), "target": _ev(self._w, target) if target is not None else None,
+                                         "params": dict(params or {}), "by": self._script or "deed"})
+
+    def halt(self, id: Any, why: Any = "stopped") -> list[float] | None:
+        """Stop a body that walks a way (layout `along` with a `to`) where it is now: its spot is fixed where the walk
+        had it, the walk's next timer is cancelled, and those around get `halted`. Returns the spot, or None when it
+        was not walking (World.halt_on_way)."""
+        self._hold(id)
+        ev = self._w.halt_on_way(_ev(self._w, id), by=self._actor, why=str(why)[:80], caused_by=self._caused_by)
+        return ev["payload"]["at"] if ev else None
+
+    def check_act(self, body: Any, verb: Any, target: Any = None, params: Any = None) -> dict[str, Any]:
+        """Whether the doer could do one of its own verbs now, by every check a real act meets, without doing it:
+        {ok: True} or {ok: False, reason}. A walk asks before it sets out that the first door will let it through."""
+        who = _ev(self._w, body)
+        if who != self._actor:
+            raise Rejected("ctx.check_act asks about the doer's own verbs", hint="ctx.check_act(ctx.actor, verb, target)")
+        ok, why = self._w.check_action(who, str(verb), _ev(self._w, target) if target is not None else None,
+                                       dict(params or {}))
+        return {"ok": ok, **({"reason": why} if why else {})}
 
     def set_rule(self, entity: Any, script: str, kinds: list[str] | None = None, fuel: int | None = None) -> None:
         self._no_rules()
@@ -2042,6 +2079,34 @@ class World:
         self.emit("renamed", actor=actor, target=id, reach=1, caused_by=caused_by, payload={"old": old, "new": name})
         return old
 
+    def halt_on_way(self, eid: str, by: str | None = None, verb: str | None = None, why: str = "touched",
+                    caused_by: int | None = None) -> dict[str, Any] | None:
+        """A body walking a way (layout `along` with a `to`: the next place its walk crosses into) stops where it is
+        now. Nothing ticks while it walks: its spot is worked out from the clock whenever someone looks
+        (positions.along_at), so this is where its spot becomes a fact. It is fixed where the walk had it, the walk
+        and its next timer (`timer`) are cancelled, and those around get `halted` {at, to, why, by, verb}. Called on
+        any deed of its own or done to it, a move elsewhere and a step. None when it was not walking, or its walk had
+        come to its end (its last timer finishes it)."""
+        from .positions import along_at
+        e = self.get(eid)
+        lay = e["state"].get("layout") if e else None
+        al = lay.get("along") if isinstance(lay, dict) else None
+        if not isinstance(al, dict) or not al.get("to") or al.get("stop") is not None:
+            return None
+        try:
+            if self.t >= float(al["t1"]):
+                return None
+        except (KeyError, TypeError, ValueError):
+            pass
+        at = along_at(self, lay)
+        e["state"]["layout"] = {**{k: v for k, v in lay.items() if k != "along"}, **({"at": at} if at else {})}
+        self._touch(e)
+        if al.get("timer"):
+            self.store.delete("scheduled", self.id, str(al["timer"]))
+        return self.emit("halted", actor=by, target=eid, reach=1, caused_by=caused_by,
+                         payload={"at": at or lay.get("at"), "to": al.get("to"), "why": why, **({"by": by} if by else {}),
+                                  **({"verb": verb} if verb else {})})
+
     def _touch(self, e: dict[str, Any]) -> None:
         e["version"] += 1
         e["updated_seq"] = self.store.next_seq(self.id)
@@ -2052,6 +2117,10 @@ class World:
         """Put an entity in a new container. quiet (an author regrouping the world, a place into its region): it keeps
         its own spot and pos, nobody hears it, and the log keeps one `regrouped` event for the hosts. at: its spot in
         the new container ([x, y(, z)] or a landmark's name there), instead of where it would land."""
+        lay = self.need(id)["state"].get("layout")
+        al = lay.get("along") if isinstance(lay, dict) else None
+        if isinstance(al, dict) and al.get("to") and al["to"] != parent:
+            self.halt_on_way(id, actor, None, "moved", caused_by)  # put somewhere its walk does not lead: it stops
         e = self.need(id)
         self.need(parent)
         spot_at = None
@@ -2941,6 +3010,12 @@ class World:
         start_seq = self.store.next_seq(self.id) - 1
         try:
             adef, owner, s = self._prepare(actor_id, verb, target_id, params, dry=False)
+            # a walk stops at any deed: its walker's own (not the walk's own next step, which a script makes, `by`;
+            # nor a verb marked moving_ok, as a look at a map), or one done to the walker
+            if not by and not adef.get("moving_ok"):
+                self.halt_on_way(actor_id, actor_id, verb, "acted", caused_by)
+            if target_id and target_id != actor_id:
+                self.halt_on_way(target_id, actor_id, verb, "touched", caused_by)
             logs: list[str] = []
             private = bool(s is None and adef.get("private", True))  # a private oracle call: what was asked is the caller's
             sp = adef.get("secret_params")
@@ -3283,6 +3358,14 @@ class World:
     def _deliver(self, item: dict[str, Any]) -> None:
         kind, eid, p = item["kind"], item["entity_id"], item["payload"]
         if eid and self.get(eid) is None:
+            return
+        if kind == "deed":  # a body's own verb it queued for now (ctx.later): held to every check, whoever holds it
+            try:
+                self.act(eid, str(p.get("verb")), p.get("target"), dict(p.get("params") or {}), by=p.get("by") or "deed")
+            except Rejected as r:
+                self.emit("deed_refused", actor=eid, target=eid, reach=0,
+                          payload={"verb": p.get("verb"), "target": p.get("target"), "reason": r.reason,
+                                   **({"hint": r.hint} if r.hint else {})})
             return
         if kind == "tick":
             if eid and (self.get(eid)["state"].get("crossed")):

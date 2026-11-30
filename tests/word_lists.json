@@ -1364,10 +1364,10 @@
     "why": "payload fields a HEARING script may not change: the line's addressee and tone, and the engine's own visibility marks (far, near, low, loud, wall, away, seen_by) and the readings themselves",
     "sample": "away, far, heard, loud, low, near, seen_by, to, tone, wall"
   },
-  "src/embody/world.py:6351fcc9ee": {
+  "src/embody/world.py:fd85b8712d": {
     "kind": "contract",
     "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
-    "sample": "act, acted_at, actor, bulk, children, chmod, chown, clear_rule, count, day_seconds, destroy, distance, edges, embodied, "
+    "sample": "act, acted_at, actor, bulk, check_act, children, chmod, chown, clear_rule, count, day_seconds, destroy, distance, edges,"
   },
   "src/embody/world.py:baa02676d3": {
     "kind": "contract",

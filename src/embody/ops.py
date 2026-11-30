@@ -3074,6 +3074,8 @@ class Session:
                 card["idle"] = True  # the seat has done nothing for a while; standing_orders in its state say what holds
         if e["state"].get("asleep"):
             card["asleep"] = True  # it hears only what is loud or done to it, and wakes to a hand or a noise
+        if (way := posn.on_way(w, e, me=me)):
+            card["moving"] = way  # on its way through: where it heads (and, to the walker, where to and how long)
         if w.is_a(e["type"], "creature"):
             card.update(self._condition(e))
         kids = w.children(e["id"])
