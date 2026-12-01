@@ -209,10 +209,10 @@
     "why": "layout keys, compass points and frame fields the engine defines",
     "sample": "aligned_with, bounds, geo, north, note, units, up"
   },
-  "src/embody/layout.py:1355e740a8": {
+  "src/embody/layout.py:321a3d5c8d": {
     "kind": "contract",
     "why": "layout keys, compass points and frame fields the engine defines",
-    "sample": "at, ceiling, floor, footprint, heading, landmarks, mesh, note, radius, size, solid, terrain"
+    "sample": "at, ceiling, floor, footprint, heading, landmarks, mesh, note, radius, roam, size, solid, terrain"
   },
   "src/embody/layout.py:3c7d84441b": {
     "kind": "contract",
@@ -1364,7 +1364,7 @@
     "why": "payload fields a HEARING script may not change: the line's addressee and tone, and the engine's own visibility marks (far, near, low, loud, wall, away, seen_by) and the readings themselves",
     "sample": "away, far, heard, loud, low, near, seen_by, to, tone, wall"
   },
-  "src/embody/world.py:fd85b8712d": {
+  "src/embody/world.py:d23f05a945": {
     "kind": "contract",
     "why": "the core's own names: ops in the script ctx, event kinds it emits, meta and state keys it owns (access, canon, idle_orders), pack declarations, refusal code syntax, edge directions",
     "sample": "act, acted_at, actor, bulk, check_act, children, chmod, chown, clear_rule, count, day_seconds, destroy, distance, edges,"

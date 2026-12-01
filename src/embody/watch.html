@@ -839,12 +839,30 @@ function alongAt(al, t) {   // where a thing on its way stands at world time t (
   }
   return { at: [pts[pts.length - 1][0], pts[pts.length - 1][1]], i: seg.length - 1 };
 }
+function roamUnit(key) {   // positions._roam_unit: FNV-1a, 32 bits, to [0, 1)
+  let h = 0x811c9dc5; const b = new TextEncoder().encode(key);
+  for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193) >>> 0;
+  return h / 4294967296;
+}
+function roamPt(id, t0, k, r) { const a = 2 * Math.PI * roamUnit(`${id}:${t0}:${k}:a`), d = r * Math.sqrt(roamUnit(`${id}:${t0}:${k}:b`)); return [d * Math.cos(a), d * Math.sin(a)]; }
+function roamAt(e, lay, t) {   // where a body roaming about its spot stands at world time t (positions.roam_at), or null
+  const rm = lay.roam, st = e.state || {};
+  if (!rm || !lay.at || st.dead || st.down || st.asleep || seatOf(e.id)) return null;   // a held body moves as its holder steps it
+  const r = Number(rm.r ?? 2), every = Number(rm.every ?? 60), pace = Number(rm.pace ?? 0.9), t0 = Math.trunc(Number(rm.t0 || 0));
+  if (!(r > 0) || !(every > 0)) return null;
+  const s = (t - t0) / every, k = Math.floor(s), into = (s - k) * every;
+  const o = roamPt(e.id, t0, -1, r), a = roamPt(e.id, t0, k - 1, r), b = roamPt(e.id, t0, k, r), d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const f = d <= 0 || pace <= 0 ? 1 : Math.min(1, into * pace / d);
+  return [lay.at[0] + a[0] + (b[0] - a[0]) * f - o[0], lay.at[1] + a[1] + (b[1] - a[1]) * f - o[1]];
+}
 function worldAt(id, g = 0) {   // [x, y, own]: its own place in the frame, a grid cell in its container's space, or its container's
   if (atMemo.has(id)) return atMemo.get(id);
   const e = ent(id); let r = null;
   if (e && g < 64) {
     const lay = (e.state || {}).layout || {}, on = alongAt(lay.along, viewT());
+    const ro = on ? null : roamAt(e, lay, viewT());
     if (on) r = [on.at[0], on.at[1], true];   // on its way: worked out from the clock, as the engine does
+    else if (ro) r = [ro[0], ro[1], true];    // roaming about its spot, the same way
     else if (lay.at) r = [lay.at[0], lay.at[1], true];
     else if (e.pos && e.parent) {
       const sp = spaceOf(ent(e.parent));

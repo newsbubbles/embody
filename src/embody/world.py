@@ -462,7 +462,7 @@ class Ctx(ScriptObject):
         "actor", "target", "self", "params", "event", "t", "rand", "verb",
         "get", "find", "children", "parent", "peers", "linked", "edges", "relations", "distance", "within", "root",
         "patch", "spawn", "move", "set_pos", "destroy", "link", "unlink", "relate", "unrelate",
-        "emit", "say", "gesture", "witnesses", "schedule", "act", "reject", "stop", "log", "set_rule", "clear_rule", "knows_way", "ways", "day_seconds", "offer_seat", "withdraw_seat", "move_seat", "strike_wait", "mark_strike", "embodied", "acted_at", "event_at", "quiet", "locked", "shut", "remember",
+        "emit", "say", "gesture", "witnesses", "schedule", "act", "reject", "stop", "log", "set_rule", "clear_rule", "knows_way", "ways", "day_seconds", "offer_seat", "withdraw_seat", "move_seat", "strike_wait", "mark_strike", "embodied", "stop_ticking", "acted_at", "event_at", "quiet", "locked", "shut", "remember",
         "count", "split", "merge", "transfer", "bulk", "load", "may", "member", "chmod", "chown", "rename",
         "may_write_sheet", "named_entry", "mark", "unmark", "regrow", "step", "leak", "run_pure",
         "later", "halt", "check_act",
@@ -482,6 +482,7 @@ class Ctx(ScriptObject):
         self.rand = RandView(seed)
         self.logs: list[str] = []
         self.stopped = False
+        self._tick_done = False  # a behavior's tick asked for its timer to stop (stop_ticking)
         self._limits: dict[str, Any] | None = None  # set from the script before it runs
         self._script = ""  # the running script's id, set with the limits
         self._consent = False  # a verb someone chose: its script may touch them and what they carry
@@ -743,6 +744,12 @@ class Ctx(ScriptObject):
         named, or None: the filter `say` applies to players and minds, for verbs that keep words (an inscription)."""
         from .ops import _mechanics_in
         return _mechanics_in(self._w, str(text or ""))
+
+    def stop_ticking(self) -> None:
+        """In a behavior's tick: this body's timer for the behavior stops once the tick ends, for a body that needs
+        no more of it (one set roaming by the clock). The schema still names the behavior, so a new body gets its tick,
+        and `load --upgrade` gives one back to a body without it."""
+        self._tick_done = True
 
     def embodied(self, id: Any) -> bool:
         """Someone (a mind, a player) holds this body: it acts for itself, so a rule should not drive it."""
@@ -3424,6 +3431,8 @@ class World:
             self.store.begin()
             try:
                 ctx.run(s, "tick", [ctx], fuel=50_000)
+                if ctx._tick_done:
+                    self.store.delete("scheduled", self.id, item["id"])
                 self.store.commit()
             except (ScriptError, Rejected) as e:
                 self.store.rollback()

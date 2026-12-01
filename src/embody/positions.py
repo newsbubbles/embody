@@ -135,6 +135,57 @@ def along_at(w: "World", lay: Any) -> list[float] | None:
     return [round(c, 2) for c in pts[-1]]
 
 
+def _roam_unit(key: str) -> float:
+    """A number in [0, 1) from a string, the same in the watch page (FNV-1a, 32 bits)."""
+    h = 0x811C9DC5
+    for b in key.encode("utf-8"):
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return h / 4294967296.0
+
+
+def _roam_pt(eid: str, t0: int, k: int, r: float) -> tuple[float, float]:
+    u, v = _roam_unit(f"{eid}:{t0}:{k}:a"), _roam_unit(f"{eid}:{t0}:{k}:b")
+    a, d = 2 * math.pi * u, r * math.sqrt(v)
+    return d * math.cos(a), d * math.sin(a)
+
+
+def roam_at(w: "World", e: dict[str, Any], lay: Any) -> list[float] | None:
+    """Where a body that roams about its spot stands now: layout `roam` {r: metres, every: seconds, pace: m/s, t0}
+    beside `at`. Each `every` seconds from t0 it walks at `pace` to a fresh point within `r` of where it set out, and
+    stands there till the next; the points come from its id and the clock, so nothing ticks and nothing is written,
+    and every reader (and the watch page) draws the same spot. At t0 it is at `at`. A dead, down or sleeping body
+    stands still at `at`, and so do a body someone holds (it moves as they step it) and one whose next point would
+    leave its place. None when it does not roam."""
+    rm = lay.get("roam") if isinstance(lay, dict) else None
+    at = lay.get("at") if isinstance(lay, dict) else None
+    if not isinstance(rm, dict) or not at:
+        return None
+    st = e["state"]
+    if st.get("dead") or st.get("down") or st.get("asleep") or w.embodied(e["id"]) is not None:
+        return None
+    try:
+        r, every, pace = float(rm.get("r", 2)), float(rm.get("every", 60)), float(rm.get("pace", 0.9))
+        t0 = int(float(rm.get("t0") or 0))
+        base = [float(c) for c in at] + [0.0] * (3 - len(at))
+    except (TypeError, ValueError):
+        return None
+    if r <= 0 or every <= 0:
+        return None
+    s = (w.t - t0) / every
+    k = math.floor(s)
+    into = (s - k) * every
+    o = _roam_pt(e["id"], t0, -1, r)
+    a, b = _roam_pt(e["id"], t0, k - 1, r), _roam_pt(e["id"], t0, k, r)
+    d = math.dist(a, b)
+    f = 1.0 if d <= 0 or pace <= 0 else min(1.0, into * pace / d)
+    p = [round(base[0] + a[0] + (b[0] - a[0]) * f - o[0], 2), round(base[1] + a[1] + (b[1] - a[1]) * f - o[1], 2),
+         base[2]]
+    room = _room(w, e["parent_id"])
+    if room.get("at") and geo.contains(room, p[:2]) is False:
+        return None
+    return p
+
+
 def on_way(w: "World", e: dict[str, Any], me: bool = False) -> dict[str, Any] | None:
     """A body walking a way (layout `along` with a `to`), as perceive shows it: {toward: the next place its walk
     crosses into}; to the walker also {to: where its walk ends, arrives_in: world seconds left}. None when it is not
@@ -171,7 +222,8 @@ def resolve(w: "World", eid: str) -> dict[str, Any]:
     carrier = e["parent_id"] if e else None  # what it rides on: the name an inherited spot is "from"
     while e is not None and hops < _MAX_DEPTH:
         lay = e["state"].get("layout") if isinstance(e["state"].get("layout"), dict) else None
-        own = (along_at(w, lay) or lay.get("at")) if lay else None  # on its way (along), else where it stands
+        # on its way (along), roaming about its spot (roam), else where it stands
+        own = (along_at(w, lay) or roam_at(w, e, lay) or lay.get("at")) if lay else None
         if own:
             return {"at": list(own), "how": "own" if e["id"] == first else "inherited",
                     "from": None if e["id"] == first else carrier}
@@ -409,6 +461,8 @@ def stepped(w: "World", eid: str, change: dict[str, Any], caused_by: int | None 
     the frame. No transaction of its own. A body walking a way stops its walk first, where it is."""
     w.halt_on_way(eid, eid, None, "stepped", caused_by)
     was = dict(_layout(w, eid))
+    if isinstance(was.get("roam"), dict) and change.get("at") is not None:
+        change = {**change, "roam": {**was["roam"], "t0": int(w.t)}}  # it roams on from where it stepped
     w.patch(eid, {"layout": geo.merge(dict(was), change)}, actor=eid, replace=True, caused_by=caused_by, log=False)
     frame = frame_of(w, eid)
     lay = _layout(w, eid)

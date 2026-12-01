@@ -14,7 +14,8 @@ from .world import Rejected
 
 FRAME_KEYS = {"units", "up", "north", "bounds", "geo", "note", "aligned_with"}
 LAYOUT_KEYS = {"at", "heading", "radius", "size", "footprint", "floor", "ceiling", "mesh", "note", "landmarks", "solid",
-               "terrain"}
+               "terrain", "roam"}
+ROAM_KEYS = {"r", "every", "pace", "t0"}
 TERRAIN_KEYS = {"origin", "cell_m", "cols", "rows", "z", "version", "source"}
 TERRAIN_MAX_CELLS = 16384  # 64 x 256: a ridge at 20 m cells, a valley at 50
 COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
@@ -102,6 +103,14 @@ def check_layout(lay: dict[str, Any]) -> dict[str, Any]:
         out["solid"] = lay["solid"]
     if lay.get("landmarks") is not None:
         out["landmarks"] = check_landmarks(lay["landmarks"])
+    if lay.get("roam") is not None:
+        rm = lay["roam"]
+        if not isinstance(rm, dict) or set(rm) - ROAM_KEYS:
+            raise Rejected("roam is {r: metres, every: seconds, pace: m/s, t0: world time}",
+                           hint='{"r": 2, "every": 60, "pace": 0.9}: a walk to a point within r of its spot each minute')
+        out["roam"] = {k: _num(v, f"roam {k}") for k, v in rm.items()}
+        if out["roam"].get("r", 2) < 0 or out["roam"].get("every", 60) <= 0 or out["roam"].get("pace", 0.9) < 0:
+            raise Rejected("roam's r and pace are at least zero, and every is above zero")
     for k in ("mesh", "note"):
         if lay.get(k) is not None:
             if not isinstance(lay[k], str):

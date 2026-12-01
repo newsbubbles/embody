@@ -115,17 +115,17 @@ diet, the same forage the day draws on (what it eats, the herd here goes without
 past it), at most once in its `cooldown` (21600 world seconds, six hours; a world that wants another pace puts its own
 `graze` over `BEAST_ACTIONS`). A body with `verbs_only` (docs/SCRIPTING.md) lists `graze` among them.
 
-Ambling. A beast nobody holds moves about its place now and then (the `beast_amble` behavior, a tick every 30 world
-seconds; a world's `pace` changes it): a few steps in some direction, back toward its herd (the middle of the others of
-its species there) when it has strayed, inside the place's extent and out of anything solid, facing the way it goes,
-with ctx.step. Everyone there gets the quiet `stepped {at, frame, heading}` a player's step gives, so a game's client
-draws a living herd. It ambles only where it can be seen: someone holds a body in the place, or the place says
-`amble: true` (a host marks a place a game's client watches); each step writes two events. A beast with no spot of its
-own in a laid-out place takes a free one by its herd on its next tick, wherever it is, so a herd that walks in spreads
-out instead of standing on one point. `amble` on the species or the beast tunes it: {"chance": 0.5 (per tick),
-"step_m": [1, 4], "herd_m": 8}, or false to keep still. A held beast moves only as its holder steps it. A world built
-before ambling gets the tick for its beasts on its next upgrade (`load --upgrade` adds every behavior a body's schema
-names that it lacks).
+Ambling. A beast nobody holds roams about its spot by the clock (Nate 2026-12-01: a step a minute a goat filled the
+log and would not hold a hundred thousand goats): its layout `roam` {r, every, pace, t0} has it walk, every `every`
+seconds, to a fresh point within `r` of where it set out, and stand there till the next (positions.roam_at). The points
+come from its id and the clock, so nothing ticks and nothing is written while it roams; whoever looks (perceive, the
+map, nearness, the watch page) sees the same spot. The `beast_amble` behavior only sets it going: its first tick gives
+a beast with no spot of its own in a laid-out place a free one by its herd, sets `roam`, and stops its own timer
+(ctx.stop_ticking). `amble` on the species or the beast tunes it: {"every": 60, "step_m": [1, 4] (r is half the
+last), "pace": 0.9}, or false to keep still. A dead, down or sleeping beast, and one someone holds, stands at its
+spot; a held beast moves only as its holder steps it, and a step roams on from where it stepped. A world built before
+ambling gets the tick for its beasts on its next upgrade (`load --upgrade` adds every behavior a body's schema names
+that it lacks); it runs once and stops again.
 
 Resting. A hurt beast heals by rest, as people do with d20's `mend`, but with no water to pay (Nate 2026-11-18): the
 `beast_rest` behavior, a point of `hp` a beat (ten world minutes, the world's own with `set_pace({"beast_rest": s})`),
