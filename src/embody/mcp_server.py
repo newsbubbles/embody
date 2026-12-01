@@ -1321,13 +1321,17 @@ def http_app(srv: Any, host: str = "127.0.0.1", site: Any = None) -> Bearer:
 def ticker(engine: Engine, stop: threading.Event, period: float = 1.0) -> threading.Thread:
     """Once a second: running clocks advance and lapsed seats are released, whether or not anyone is calling."""
     def loop() -> None:
-        while not stop.is_set():
-            try:
-                with engine.lock:
-                    engine.tick_all()
-            except Exception as e:  # a bad script in one world must not stop the clock for all
-                print(f"ticker: {e!r}", flush=True)
-            stop.wait(period)
+        engine.ticking = True  # waits sleep until an event may reach them, not to run the clocks
+        try:
+            while not stop.is_set():
+                try:
+                    with engine.lock:
+                        engine.tick_all()
+                except Exception as e:  # a bad script in one world must not stop the clock for all
+                    print(f"ticker: {e!r}", flush=True)
+                stop.wait(period)
+        finally:
+            engine.ticking = False
     t = threading.Thread(target=loop, name="embody-ticker", daemon=True)
     t.start()
     return t

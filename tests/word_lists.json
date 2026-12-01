@@ -1374,6 +1374,11 @@
     "why": "the pack declarations whose value is a dict (keyed by name), not a list of names",
     "sample": "DELIVERY, WAYS_OUT"
   },
+  "src/embody/ops.py:e606d9ed0d": {
+    "kind": "contract",
+    "why": "the names an until-expression reads that move with the clock (the until contract): such a wait looks again each second, the rest wake only on an event that may reach them",
+    "sample": "ambient, t"
+  },
   "src/embody/ops.py:56dcefd338": {
     "kind": "contract",
     "why": "the payload keys a line too far off for its words still carries, both written by the core's own say and gesture",

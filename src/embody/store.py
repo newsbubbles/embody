@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+import weakref
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
@@ -198,6 +199,22 @@ JSON_COLS = {
 }
 
 
+class Bell:
+    """One waiting caller's doorbell (Store.bell): rung when an event is put that its keys say may reach it. The store
+    hangs it weakly, so a wait that ends (returns or raises) takes its bell down with it."""
+    __slots__ = ("rung", "keys", "__weakref__")
+
+    def __init__(self) -> None:
+        self.rung = threading.Event()
+        self.keys: frozenset[tuple[str, str | None]] = frozenset()
+
+    def clear(self) -> None:
+        self.rung.clear()
+
+    def wait(self, timeout: float) -> bool:
+        return self.rung.wait(max(0.0, timeout))
+
+
 def _dumps(v: Any) -> str:
     return json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
@@ -207,8 +224,8 @@ class Store:
 
     def __init__(self, path: str | Path | None = None):
         self.path = str(path) if path else ":memory:"
-        self.events_written = 0  # counts every event put, so a waiting seat sleeps until one lands (wait_event)
-        self._event_cond = threading.Condition()
+        self._bells: dict[tuple[str, str | None], weakref.WeakSet[Bell]] = {}  # (world, id) -> whom its events may reach
+        self._bells_lock = threading.Lock()
         self.conn = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=OFF")
@@ -276,15 +293,55 @@ class Store:
         marks = ", ".join("?" for _ in enc)
         self.conn.execute(f"INSERT OR REPLACE INTO {table} ({cols}) VALUES ({marks})", list(enc.values()))
         if table == "event":
-            with self._event_cond:
-                self.events_written += 1
-                self._event_cond.notify_all()
+            self._ring(row)
 
-    def wait_event(self, seen: int, timeout: float) -> None:
-        """Sleep until an event is put after `seen` (a value of events_written), or for `timeout` seconds."""
-        with self._event_cond:
-            if self.events_written == seen:
-                self._event_cond.wait(timeout)
+    def bell(self, world_id: str, ids: Iterable[str] | None = None) -> Bell:
+        """A doorbell for a waiting caller, rung by each event put in this world whose actor or path names one of
+        `ids` (None: every event in the world). A caller clears it, looks, and sleeps on it; drop it when done."""
+        b = Bell()
+        self.tune(b, world_id, ids)
+        return b
+
+    def tune(self, bell: Bell, world_id: str, ids: Iterable[str] | None = None) -> None:
+        """Change what rings a bell (a waiting body that moved stands somewhere else)."""
+        keys = frozenset([(world_id, None)] if ids is None else ((world_id, i) for i in ids if i))
+        if keys == bell.keys:
+            return
+        with self._bells_lock:
+            self._unhang(bell)
+            bell.keys = keys
+            for k in keys:
+                self._bells.setdefault(k, weakref.WeakSet()).add(bell)
+
+    def drop(self, bell: Bell) -> None:
+        with self._bells_lock:
+            self._unhang(bell)
+            bell.keys = frozenset()
+
+    def _unhang(self, bell: Bell) -> None:
+        for k in bell.keys:
+            hung = self._bells.get(k)
+            if hung is not None:
+                hung.discard(bell)
+                if not hung:
+                    del self._bells[k]
+
+    def _ring(self, ev: dict[str, Any]) -> None:
+        """Ring the bells an event may reach: those hung on its actor, on an id in its path, or on its whole world."""
+        if not self._bells:
+            return
+        wid, path = ev.get("world_id"), ev.get("path") or ()
+        names = {ev.get("actor_id"), *(json.loads(path) if isinstance(path, str) else path)} - {None}
+        hit: list[Bell] = []
+        with self._bells_lock:
+            for k in [(wid, None)] + [(wid, n) for n in names]:
+                hung = self._bells.get(k)
+                if hung is not None:
+                    hit += list(hung)
+                    if not hung:
+                        del self._bells[k]  # every wait hung here has ended
+        for b in hit:
+            b.rung.set()
 
     def get(self, table: str, world_id: str | None, id: str) -> dict[str, Any] | None:
         if table == "world":

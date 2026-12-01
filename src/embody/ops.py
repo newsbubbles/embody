@@ -19,7 +19,7 @@ import secrets
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 from .grants import (HOST_MARK, LINK_HOURS, link_for, request_origin, new_code, page, AUTHOR_ROLE, BUILDER, MIND, NARRATOR as NARRATOR_ROLE, OBSERVER_ROLE, ORACLE, OWNER, PLAYER, ROLES, ROLE_DOC,
                      active, active as _grant_active, allowed, caps_for, guides_line, new_token, paste, principal_id_for, role_for, token_hash)
@@ -56,7 +56,10 @@ _NOTE_MAX = 2000  # a guest's remember() note, in characters
 _DESCRIPTION_MAX = 800  # how a newcomer looks, set once at join(template=..., description=...)
 _WAIT_BATCH = 50  # events one wait returns at most; the cursor stops at the last of a full batch
 _PATCH_HIDDEN = frozenset({"rules", "secret", "space", "policy", "hidden_from_self"})  # kept out of the patched events a body sees
-_WAIT_IDLE = 1.0  # the longest a wait sleeps with no event put: the clock and the timeout are looked at this often
+_WAIT_IDLE = 1.0  # the longest a wait sleeps with nothing for it when no ticker runs the clocks (its look runs them),
+# or when what it waits for moves with the clock: a condition on t or ambient, an oracle's calls that lapse
+_WAIT_QUIET = 10.0  # with a ticker running the clocks: a wait sleeps until an event may reach it, or this, or its timeout
+_CLOCK_NAMES = frozenset({"t", "ambient"})  # what an until-expression reads that moves with the clock, not by an event
 _BOND_DATA_MAX = 300  # a seat's own bond (relate by a player or mind): a line or two of data
 _SAY_WINDOW = 60.0
 # A mind's idle orders: how many stops a patrol has, how long it dwells at each (world s), how many own lines.
@@ -100,6 +103,7 @@ class Engine:
         self.now: Callable[[], float] = time.monotonic
         self.wall: Callable[[], float] = time.time  # real time, for grants that expire and seats that lapse
         self.lock = threading.RLock()  # one op at a time on one store; servers take it around every call
+        self.ticking = False  # a ticker runs the clocks (mcp_server.ticker), so a wait need not wake to run them
         self.link_transport: Callable[[str, dict[str, str], bytes], tuple[int, dict[str, Any]]] = links_mod.post
         self.public_url: str | None = None  # where a hosted server is reached; printed into invites
         self.public_url_fixed = False  # the operator named the URL (--url, $EMBODY_URL): it wins over the request's host
@@ -2182,6 +2186,8 @@ class Session:
         time. Each poll tells the world its oracle is listening; calls that ran out of time lapse and their callers
         hear so."""
         start = clock()
+        with self.engine.lock:
+            bell = self.world.store.bell(self.world.id, list(self.scope))
         while True:
             with self.engine.lock:
                 self._tick()
@@ -2213,7 +2219,7 @@ class Session:
                     elif not calls:
                         b["timed_out"] = True
                     return b
-            sleep(max(poll, 0.25))
+            self._doze(bell, timeout - (clock() - start), max(poll, 0.25), sleep, timed=True)  # calls lapse by the clock
 
     def revoke(self, id: str) -> dict[str, Any]:
         """(owner) End a grant: its token stops working and its principal leaves the world. The seats the world gave
@@ -3153,10 +3159,13 @@ class Session:
             self._tick()
             w = self.world
             scan = int(since) if since is not None else w.store.next_seq(w.id) - 1
+            bell = w.store.bell(w.id, self._hears([body]) if body else None)
         while True:
             with self.engine.lock:
                 self._tick()
                 w = self.world
+                if body:
+                    w.store.tune(bell, w.id, self._hears([body]))
                 hi = w.store.next_seq(w.id) - 1
                 out: list[dict[str, Any]] = []
                 read = 0
@@ -3183,7 +3192,7 @@ class Session:
                     elif not out:
                         b["timed_out"] = True
                     return b
-            sleep(poll)
+            self._doze(bell, timeout - (clock() - start), poll, sleep)
 
     def _reader_heard(self, r: dict[str, Any]) -> bool:
         """Whether a read-only grant's feed carries this event (see _reader_feed)."""
@@ -4840,18 +4849,35 @@ class Session:
         with self.engine.lock:  # read the body with the store to itself, as every poll does
             me = self._me()
             p = self._principal()
+            bell = self.engine.store.bell(self.world.id, self._hears(self._minded(me)))
         start = clock()
-        store = self.engine.store
         while True:
             with self.engine.lock:  # one poll at a time shares the store with every other caller; the sleep does not
-                seen = store.events_written
                 b = self._wait_poll(me, p, kinds, full, clock() - start >= timeout, positions, since)
+                if b is None:  # a body that moved hears its new place
+                    self.engine.store.tune(bell, self.world.id, self._hears(self._minded(me)))
             if b is not None:
                 return b
-            if sleep is time.sleep:  # a real wait sleeps until an event lands; the clock's ticker puts one a second
-                store.wait_event(seen, min(_WAIT_IDLE, max(poll, timeout - (clock() - start))))
-            else:
-                sleep(poll)
+            self._doze(bell, timeout - (clock() - start), poll, sleep)
+
+    def _hears(self, bodies: Iterable[str | None]) -> list[str]:
+        """The ids an event names when it may reach these bodies (World._located): each body and where it stands."""
+        out: list[str] = []
+        for x in bodies:
+            e = self.world.get(x) if x else None
+            if e is not None:
+                out += [e["id"], e["parent_id"]]
+        return out
+
+    def _doze(self, bell: Any, left: float, poll: float, sleep: Callable[[float], None], timed: bool = False) -> None:
+        """A waiting caller's sleep between looks: until an event rings its bell (one that may reach it), else to its
+        timeout, with a look every _WAIT_QUIET while a ticker runs the clocks, every _WAIT_IDLE when none does or
+        when what it waits for moves with the clock (`timed`). A test's own sleep steps its clock by `poll`."""
+        if sleep is not time.sleep:
+            sleep(poll)
+            return
+        bell.wait(min(_WAIT_IDLE if timed or not self.engine.ticking else _WAIT_QUIET, max(0.0, left)))
+        bell.clear()  # after the sleep: what rang it is in the store for the next look
 
     def _wait_poll(self, me: str, p: dict[str, Any], kinds: list[str] | None, full: bool,
                    timed_out: bool, positions: bool = False, since: int | None = None) -> dict[str, Any] | None:
@@ -4946,6 +4972,8 @@ class Session:
             if since is None:
                 since = p["cursor_seq"] if (me and p) else w.store.next_seq(w.id) - 1
             _try_until(cond, self._watch_view(me, []))
+            bell = w.store.bell(w.id, self._hears([me]) if me else None)
+        timed = _until_timed(until)
         scan, seen = int(since), []
         first = True
         while True:
@@ -4954,6 +4982,8 @@ class Session:
                 w = self.world
                 if me and w.get(me) is None:
                     raise Rejected(f"the entity you embodied ({me}) no longer exists", hint="join another entity")
+                if me:
+                    w.store.tune(bell, w.id, self._hears([me]))
                 head = w.store.next_seq(w.id) - 1
                 # a backlog (a cursor left behind by waits that timed out) is read a window at a time, the condition
                 # checked after each, so a line past the first window is never skipped and the cursor stops where
@@ -4986,7 +5016,7 @@ class Session:
                             "since": since, "cursor": since, "seen": len(seen), "ambient": view["ambient"],
                             "here": view["here"], "present": view["present"], "events": []}
             if scan >= head:
-                sleep(poll)
+                self._doze(bell, timeout - (clock() - start), poll, sleep, timed)
 
     def _watch_view(self, me: str | None, seen: list[dict[str, Any]]) -> dict[str, Any]:
         """The names an until-expression sees. Plain data, copied, so a script can only read it."""
@@ -6088,6 +6118,16 @@ _WATCH_HELPERS = ("heard", "did", "came", "arrived", "to_me", "named")
 _WATCH_NAMES = frozenset({"t", "ambient", "here", "present", "me", "events", "state", *_WATCH_HELPERS})
 _WATCH_EVENT = {"seq": 0, "t": 0.0, "kind": "", "actor": "", "target": "", "who": "", "text": "", "player": False,
                 "payload": {}}
+
+
+def _until_timed(until: str) -> bool:
+    """Whether an until-expression reads what moves with the clock (t, ambient), not only what an event changes: its
+    wait looks again every _WAIT_IDLE, not only when an event may reach it."""
+    try:
+        tree = ast.parse(" ".join(str(until).split()), mode="eval")
+    except SyntaxError:
+        return True
+    return any(isinstance(n, ast.Name) and n.id in _CLOCK_NAMES for n in ast.walk(tree))
 
 
 def _until_script(until: str) -> Script:
