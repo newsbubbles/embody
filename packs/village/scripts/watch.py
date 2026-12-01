@@ -2,7 +2,7 @@ def check(ctx):
     here = ctx.actor.parent
     for e in ctx.edges(here, "connects_to", "out"):
         if e["target"] == ctx.target.id:
-            if ctx.target.state.hidden and ctx.target.state.known_to != ctx.actor.state.faction:
+            if not ctx.knows_way(ctx.actor, ctx.target):  # a hidden place: its known_to, a name or a list, as go reads it
                 return "you know of no such place"
             return True
     return "you cannot see there from here"
