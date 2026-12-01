@@ -31,8 +31,8 @@ def apply(ctx):
         due = j["cross"][j["i"]] if more else al["t1"]
         sid = ctx.later(max(0, due - ctx.t), "routes_step")
         ctx.patch(me, {"layout": {"along": {"to": path[j["i"] + 1] if more else path[-1], "timer": sid, "journey": j},
-                                  **({"at": j["spot"]} if j["spot"] else {})}})
+                                  **({"at": j.get("spot")} if j.get("spot") else {})}})
         return None
-    ctx.patch(me, {"layout": {"along": None, **({"at": j["spot"]} if j["spot"] else {})}})
+    ctx.patch(me, {"layout": {"along": None, **({"at": j.get("spot")} if j.get("spot") else {})}})
     ended(ctx, me, "arrived")
     return None

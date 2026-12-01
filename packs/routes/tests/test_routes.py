@@ -34,10 +34,12 @@ def populate(s):
     for name in ["Hall", "Yard", "Gate"]:
         s.spawn("place", vale, name)
     s.spawn("place", vale, "Cellar", state={"hidden": True})
+    s.spawn("place", vale, "Barn")  # off the map: no spot, no drawn way
     door = s.spawn("thing", "Yard", "Gate door", state={"open": True, "portable": False})["id"]
     s.connect("Hall", "Yard")
     s.connect("Yard", "Gate", via=door)
     s.connect("Hall", "Cellar")
+    s.connect("Yard", "Barn")
     s.layout(frame={"units": "m", "bounds": [[-500, -500], [500, 500]]},
              placements=[{"entity": "Hall", "at": [0, 0], "radius": 10},
                          {"entity": "Yard", "at": [0, 100], "radius": 10,
@@ -67,7 +69,8 @@ def vale(tmp_path):
     load_world(gm, "vale")
     install_rules(gm, gm.summary()["root"], pace=2.0)
     w = eng.world("vale")
-    ids = {n: next(e for e in w.find(name=n) if e["name"] == n)["id"] for n in ["Ann", "Bo", "Hall", "Yard", "Gate"]}
+    ids = {n: next(e for e in w.find(name=n) if e["name"] == n)["id"]
+           for n in ["Ann", "Bo", "Hall", "Yard", "Gate", "Barn"]}
     ann, bo = eng.session("ann"), eng.session("bo")
     ann.join("vale", "Ann")
     bo.join("vale", "Bo")
@@ -157,3 +160,15 @@ def test_a_world_may_bind_its_own_verb_to_travel_so_a_step_through_a_way_takes_i
     assert w.get(ids["Ann"])["parent_id"] == ids["Hall"]
     w.step(300)
     assert w.get(ids["Ann"])["parent_id"] == ids["Yard"] and mine(ann, "journey_ended")[-1]["why"] == "arrived"
+
+
+def test_a_walk_of_several_ways_to_a_place_with_no_spot_still_ends(vale):
+    eng, gm, w, ids, ann, bo = vale
+    out = ann.act("travel", params={"to": "Barn"})["result"]
+    assert [x["to"] for x in out["legs"]] == ["Yard", "Barn"]
+    w.step(600)
+    assert w.get(ids["Ann"])["parent_id"] == ids["Barn"]
+    ended = mine(ann, "journey_ended")
+    assert ended and ended[-1]["why"] == "arrived" and ended[-1]["place"] == ids["Barn"]
+    assert "along" not in ((w.get(ids["Ann"])["state"] or {}).get("layout") or {})
+    assert "moving" not in ann.perceive()["you"] and not mine(ann, "deed_refused")
