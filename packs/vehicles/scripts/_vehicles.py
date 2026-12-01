@@ -254,9 +254,21 @@ def start_trip(ctx, v, dest, by, run):
     tell(ctx, v, "depart", v.parent.id, dest, None)
     return None
 
+def pull_in(ctx, v, tr, place):
+    # the trip ends where it was going
+    ctx.patch(v, {"moving": False, "trip": None, "driving": None, "arrived_t": ctx.t, "fault": None,
+                  "layout": {"along": None}})
+    ctx.emit("pulled_in", target=v, reach=1, place=place, origin=tr.get("origin"), by=tr.get("by"),
+             run=bool(tr.get("run")), loud=bool(v.state.loud))
+    tell(ctx, v, "arrive", place, place, None)
+
 def stop_here(ctx, v, why, by):
-    # it stops in the place it is in; a run (a timetable or a world's dispatch) takes up its trip again later
+    # it stops in the place it is in; a run (a timetable or a world's dispatch) takes up its trip again later. One
+    # that already stands in the place it was going to has arrived: it pulls in, with nothing left to take up
     tr = v.state.trip or {}
+    if tr.get("to") and v.parent.id == tr.get("to"):
+        pull_in(ctx, v, tr, v.parent.id)
+        return
     ch = {"moving": False, "trip": None, "driving": None, "stopped": why, "fault": None}
     if (v.state.layout or {}).get("along"):
         ch["layout"] = {"along": {"stop": ctx.t}}  # it stands where it was on the road

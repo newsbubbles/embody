@@ -51,11 +51,7 @@ def advance(ctx, v):
         if ctx.t < float(tr["t1"]):
             return
         if last:
-            ctx.patch(v, {"moving": False, "trip": None, "driving": None, "arrived_t": ctx.t, "fault": None,
-                          "layout": {"along": None}})
-            ctx.emit("pulled_in", target=v, reach=1, place=nxt, origin=tr.get("origin"), by=tr.get("by"),
-                     run=bool(tr.get("run")), loud=bool(v.state.loud))
-            tell(ctx, v, "arrive", nxt, nxt, None)
+            pull_in(ctx, v, tr, nxt)
             return
         tr["i"] = tr["i"] + 1
         why = begin_leg(ctx, v, tr, float(tr["t1"]))
@@ -116,7 +112,9 @@ def run(ctx, v):
             if why:
                 ctx.emit("stopped", target=v, reach=1, place=here, why=why, to=dest.id)
         return
-    if v.state.resume_to and ctx.t >= float(v.state.resume_after or 0):
+    if v.state.resume_to == here:
+        ctx.patch(v, {"resume_to": None, "resume_after": None})  # a trip stopped where it was going is over
+    elif v.state.resume_to and ctx.t >= float(v.state.resume_after or 0):
         if blocker_in(ctx, here) is None and v.state.resume_to != here and ctx.get(v.state.resume_to) is not None:
             start_trip(ctx, v, v.state.resume_to, by, True)
         return

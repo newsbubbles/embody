@@ -277,3 +277,26 @@ def test_a_body_down_does_not_board_behind_its_leader(tmp_path):
     ada = seat(eng, "Ada")
     ada.act("board", "Cart")
     assert where(gm, "Ada") == "Cart" and where(gm, "Cy") == "Yard"
+
+
+def test_a_run_whose_driver_drops_once_it_stands_in_its_last_stop_pulls_in_and_runs_on(tmp_path):
+    # a world's keepers, 2026-12-01: the driver fell asleep on the tick the run reached its stop; it stood there stopped,
+    # waiting to take up a trip to the place it was in, and never pulled in
+    eng, gm = world(tmp_path)
+    w = gm.world
+    cid = gm.inspect("Cart")["id"]
+    gate = gm.inspect("Gate")["id"]
+    gm.spawn("person", cid, "Garran")
+    gm.patch(cid, {"timetable": {"every": 300}, "driver": "Garran"})
+    roll(w, 460)  # out at 300; in the gate from 450, its last leg ends at 500
+    assert where(gm, "Cart") == "Gate" and cart(gm)["moving"]
+    gm.patch(gm.inspect("Garran")["id"], {"asleep": True})
+    roll(w, 10)
+    st = cart(gm)
+    assert not st["moving"] and not st.get("resume_to") and not st.get("stopped") and st["arrived_t"] >= 460
+    pulled = [e for e in w.store.query("event", "world_id=? AND kind=?", (w.id, "pulled_in"))]
+    assert pulled and pulled[-1]["target_id"] == cid
+    gm.patch(gm.inspect("Garran")["id"], {"asleep": False})
+    gm.patch(cid, {"resume_to": gate, "resume_after": 0})  # one already stuck this way before the fix
+    roll(w, 200)  # the next slot (600) takes it back toward the yard
+    assert not cart(gm).get("resume_to") and cart(gm)["moving"] and cart(gm)["trip"]["to"] == gm.inspect("Yard")["id"]
