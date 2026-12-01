@@ -91,15 +91,30 @@ def plan(ctx, me, to):
                     frontier.append(t)
     if goal is None:
         names = [ctx.get(p).name for p in done if p != here][:12]
-        return {"why": "you know no way to " + want + " from here",
-                "hint": ("places you know the way to: " + ", ".join(names)) if names else
-                        "you know no way out of here: perceive lists the exits"}
+        known = ("places you know the way to: " + ", ".join(names)) if names else \
+            "you know no way out of here: perceive lists the exits"
+        return {"why": "you know no way to " + want + " from here", "hint": lost_hint(ctx, me, want, len(done) >= most, known)}
     path = [goal]
     while path[-1] != here:
         path.append(prev[path[-1]])
     path.reverse()
     metres = [way_m(ctx, path[i], path[i + 1], data_of(ctx, path[i], path[i + 1])) for i in range(len(path) - 1)]
     return {"path": path, "metres": metres}
+
+def lost_hint(ctx, me, want, cut, known):
+    # why no walk was found, in what the body may know: a place it has not been shown counts as no place at all
+    low = want.lower()
+    seen = [p for p in ctx.find(type="place", name=want, limit=20) if ctx.knows_way(me, p)]
+    same = [p for p in seen if p.name.lower() == low]
+    if same and cut:
+        return (same[0].name + " is further than one walk is planned (" + str(int(rules(ctx).get("places_max") or 300))
+                + " places): travel to a place on the way first. " + known)
+    if same:
+        return (same[0].name + " is not joined to here by any way you know: the way may pass a hidden place nobody has "
+                "shown you (its known_to names who knows it), or need more than walking. " + known)
+    if seen:
+        return "no place you know goes by that name; did you mean " + ", ".join(p.name for p in seen[:6]) + "? " + known
+    return "no place you know goes by that name. " + known
 
 def data_of(ctx, a, b):
     for e in ctx.edges(a, "connects_to", "out"):

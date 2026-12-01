@@ -2639,8 +2639,10 @@ class World:
         f = self.get(prog["frame"]) if prog.get("frame") else None
         return f is not None and (f["state"].get("maker") or {}).get("review") == "writes"
 
-    def resolve_action(self, actor_id: str, verb: str, target_id: str | None) -> tuple[dict[str, Any], str]:
-        """Find the action definition for verb. Returns (definition, owner_id)."""
+    def resolve_action(self, actor_id: str, verb: str, target_id: str | None,
+                       params: dict[str, Any] | None = None) -> tuple[dict[str, Any], str]:
+        """Find the action definition for verb. Returns (definition, owner_id). `params`, when given, only shapes a
+        refusal's hint (a target put in params)."""
         actor = self.need(actor_id)
         if target_id:
             target = self.need(target_id)
@@ -2661,10 +2663,13 @@ class World:
         if verb in acts:
             tt = acts[verb].get("targets")
             if tt is not None and target_id is None:
-                raise Rejected(f"{verb} needs a target", hint=f"{verb} works on a {tt}; pick one perceive lists",
-                               layer="call", code="missing_target")
+                hint = f"{verb} works on a {tt}; pick one perceive lists"
+                if params and not acts[verb].get("params"):
+                    hint = f"{verb} takes the {tt} as its target, not in params: {verb}(target=<a {tt} perceive lists>)"
+                raise Rejected(f"{verb} needs a target", hint=hint, layer="call", code="missing_target")
             if tt not in (None, "any") and target_id and not self.is_a(self.need(target_id)["type"], tt):
                 raise Rejected(f"you can only {verb} a {tt}, and {target_id} is a {self.need(target_id)['type']}",
+                               hint=self._kind_hint(actor_id, verb, tt, target_id),
                                layer="target", code="wrong_target_type")
             return acts[verb], actor_id
         prog = own_verbs(actor).get(verb) if target_id and target_id != actor_id else None
@@ -2715,6 +2720,35 @@ class World:
         if target["parent_id"] == actor["parent_id"] is None:
             return True, ""
         return False, f"{target_id} ({target['name'] or target['type']}) is not within reach of {actor_id}"
+
+    def _kind_hint(self, actor_id: str, verb: str, tt: str, target_id: str) -> str:
+        """For a verb aimed at the wrong kind of thing: the `tt` it stands in, when the actor may know it (the place it
+        is in, or one next door, as _closer_hint names). Nothing hidden is named."""
+        actor, target = self.need(actor_id), self.need(target_id)
+        name = target["name"] or target_id
+        at = self.get(target["parent_id"]) if target["parent_id"] else None
+        for _ in range(8):
+            if at is None or at["state"].get("hidden") or self.is_a(at["type"], tt):
+                break
+            at = self.get(at["parent_id"]) if at["parent_id"] else None
+        if at is not None and self.is_a(at["type"], tt) and not at["state"].get("hidden") \
+                and not target["state"].get("hidden"):
+            if at["id"] == actor["parent_id"]:
+                return f"{name} is here in {at['name']}, where you are already"
+            if actor["parent_id"] and any(e["target"] == at["id"]
+                                          for e in self.edges(actor["parent_id"], "connects_to", "out")):
+                return f"{name} is in {at['name']}: {verb} {at['name']}"
+        return f"{verb} works on a {tt}; pick one perceive lists"
+
+    def _self_hint(self, verb: str, adef: dict[str, Any], target_id: str) -> str:
+        """For a verb that acts on its doer, aimed at something else: leave the target out, and pass what it is about
+        in the params its definition declares."""
+        name = self.need(target_id)["name"] or target_id
+        ps = adef.get("params") or {}
+        if isinstance(ps, dict) and ps:
+            keys = "; ".join(f"{k} = {v}" if isinstance(v, str) and v else str(k) for k, v in ps.items())
+            return f"{verb} acts on you, not on {name}: give no target, and say what it is about in params: {keys}"
+        return f"{verb} acts on you, not on {name}: call it with no target"
 
     def _closer_hint(self, actor_id: str, target_id: str) -> str:
         """How to get within reach, in verbs that exist: `go` to the place next door it is in (an agent told to "move
@@ -2907,7 +2941,7 @@ class World:
                                                 + "A guest whose invite makes characters may join(template=...) for a new one",
                            code="dead")
         self._verbs_only(actor_id, verb)
-        adef, owner = self.resolve_action(actor_id, verb, target_id)
+        adef, owner = self.resolve_action(actor_id, verb, target_id, params)
         if owner != actor_id:
             me = self.need(actor_id)
             if me["state"].get("hands", self.schema_defaults(me["type"]).get("hands")) is False:
@@ -2926,7 +2960,8 @@ class World:
                     raise Rejected(f"{target_id} is {d:.1f} away; {verb} reaches {rng}",
                                    hint="walk nearer to it first, then try again", layer="target", code="out_of_range")
         elif target_id and reach == "self" and target_id != actor_id:
-            raise Rejected(f"{verb} can only target yourself", layer="target", code="self_only")
+            raise Rejected(f"{verb} can only target yourself", hint=self._self_hint(verb, adef, target_id),
+                           layer="target", code="self_only")
         if adef.get("strikes") and target_id and target_id != actor_id:
             wait = self.strike_wait(actor_id, target_id)
             if wait > 0:

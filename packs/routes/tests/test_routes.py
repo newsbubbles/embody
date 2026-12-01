@@ -172,3 +172,30 @@ def test_a_walk_of_several_ways_to_a_place_with_no_spot_still_ends(vale):
     assert ended and ended[-1]["why"] == "arrived" and ended[-1]["place"] == ids["Barn"]
     assert "along" not in ((w.get(ids["Ann"])["state"] or {}).get("layout") or {})
     assert "moving" not in ann.perceive()["you"] and not mine(ann, "deed_refused")
+
+
+def test_refusals_point_forward_a_self_verb_aimed_at_a_place_a_lost_name_and_go_aimed_at_a_body(vale):
+    eng, gm, w, ids, ann, bo = vale
+    with pytest.raises(Rejected) as e:
+        ann.act("travel", target="Yard")  # aimed at the place, not given it in params
+    assert e.value.code == "self_only" and "to = the place's name" in e.value.hint
+    with pytest.raises(Rejected) as e:
+        ann.act("route", params={"to": "gat"})
+    assert "did you mean Gate?" in e.value.hint
+    with pytest.raises(Rejected) as e:
+        ann.act("route", params={"to": "Nowhere"})
+    assert e.value.hint.startswith("no place you know goes by that name") and "Yard" in e.value.hint
+    gm.spawn("place", w.root_id, "Isle")  # a place no way joins
+    with pytest.raises(Rejected) as e:
+        ann.act("route", params={"to": "Isle"})
+    assert "Isle is not joined to here by any way you know" in e.value.hint
+    with pytest.raises(Rejected) as e:
+        ann.act("go", target="Bo")  # a body next door: go where it stands
+    assert e.value.code == "wrong_target_type" and e.value.hint == "Bo is in Yard: go Yard"
+    gm.patch("Bo", {"hidden": True})
+    with pytest.raises(Rejected) as e:
+        ann.act("go", target="Bo")  # a hidden body's place is not named
+    assert "Yard" not in e.value.hint
+    with pytest.raises(Rejected) as e:
+        ann.act("go", params={"to": "Yard"})  # the place given in params
+    assert e.value.code == "missing_target" and "as its target, not in params" in e.value.hint
