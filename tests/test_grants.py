@@ -59,6 +59,7 @@ def test_named_seat_invite_joins_bare_and_returns_a_briefing():
     inv = gm.invite("player", entity="Prisoner", label="Sam Pike")
     assert inv["principal"].startswith("sam-pike-") and inv["url"] == eng.public_url
     assert "claude mcp add" in inv["page"] and inv["token"] in inv["page"] and "Prisoner" in inv["page"]
+    assert "Add custom connector" in inv["page"] and f"Bearer {inv['token']}" in inv["page"]  # the Claude app's way in
     assert inv["link"].startswith("https://reach.example/i/") and inv["link"] in inv["paste"] and inv["token"] not in inv["paste"]
     assert eng.session_for_token("not-a-token") is None
     sam = eng.session_for_token(inv["token"])

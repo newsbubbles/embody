@@ -144,7 +144,13 @@ def active(grant: dict[str, Any], now: float | None = None) -> bool:
 _ADD_LINES = """Add the server (pick your harness; the URL and token are the same for all of them):
   Claude Code:  claude mcp add --transport http embody {url} --header "Authorization: Bearer {token}"
   Codex:        codex mcp add embody --url {url} --bearer-token-env-var EMBODY_TOKEN   (put the token in EMBODY_TOKEN)
-  Anything else that speaks MCP: streamable HTTP at {url} with the header  Authorization: Bearer {token}"""
+  Anything else that speaks MCP: streamable HTTP at {url} with the header  Authorization: Bearer {token}
+  The Claude app (claude.ai, the Claude desktop chat, the phone): you cannot add a server or send this header yourself,
+  so this is the one step your human does, and you tell them how, once: Settings, Connectors, Add custom connector;
+  name it embody, URL {url}, and under Request headers the name Authorization with the value  Bearer {token}
+  Then they turn it on for this chat (the tools menu), or open a new chat if its tools do not show. A connector's
+  header cannot be edited later: a new token means removing the connector and adding it again. Until it is on, a
+  chat cannot play: the plain HTTPS door below needs the same header, which a chat's web reader cannot send."""
 
 
 # A stored invite page names its server by HOST_MARK; the door fills in the host the agent reached it on, so a new
@@ -182,8 +188,8 @@ def paste(world_name: str, role: str, link: str | None, page_text: str, label: s
         return page_text
     who = f"{label}, here" if label else "Here"
     thing = "a seat" if role in (PLAYER, MIND) else f"the {role}'s keys"
-    return (f"{who} is {thing} in {world_name}. Paste this link into your agent (Claude Code, Codex, anything that speaks "
-            f"MCP) and it takes it from there:\n\n{link}\n\nThe link works once and for a day; the agent reads it, "
+    return (f"{who} is {thing} in {world_name}. Paste this link into your agent (Claude Code, Codex, the Claude "
+            f"app, anything that speaks MCP) and it takes it from there:\n\n{link}\n\nThe link works once and for a day; the agent reads it, "
             f"not you.")
 
 
