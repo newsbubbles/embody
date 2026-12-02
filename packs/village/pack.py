@@ -10,7 +10,8 @@ own, so a world may replace any of them with a file of the same name in its scri
   place refuse, and say what opens them (`ctx.locked`: the locks pack, or a door's own `locked`).
 - take, drop: portable things here or held; give: something you hold to someone here (`gives` tables can answer).
   `params {"pays_for": "a meal"}` makes a give a payment: `given` carries `pays_for`, and a listener that scores gifts
-  (the d20 factions rule) leaves it out. Declare it in the world's give params so players and minds see the way to pay.
+  (the d20 factions rule) leaves it out. A payment from a stack names its count: with none, it is refused rather
+  than paying with the whole stack. Declare it in the world's give params so players and minds see the way to pay.
 - stacks: a thing whose state has a `count` is that many of itself (coins x60). take, drop, give and put take
   `params {"count": n}` and move that many, the rest staying where it was; with no count they move the whole stack.
   What arrives joins a like stack already there (same type, name and state but for count), so sixty shards given one

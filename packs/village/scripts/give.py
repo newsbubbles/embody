@@ -18,8 +18,13 @@ def check(ctx):
         return "you hold no such thing"
     if ctx.target.parent.id != ctx.actor.parent.id:
         return "they are not here"
-    n = how_many(ctx, it)
     have = ctx.count(it)
+    paid = pays_for(ctx)
+    if paid and ctx.params.get("count") is None and have > 1:
+        # leaving count out gives the whole stack: right for a gift, too easy to overpay with for a price
+        return ("you hold " + str(have) + " of " + it.name + ": say count for how many pay for " + paid
+                + " (count " + str(have) + " pays with all of them)")
+    n = how_many(ctx, it)
     if n < 1 or n > have:
         return "you hold " + str(have) + " of " + it.name + ": give 1 to " + str(have) + ", or leave count out for all of it"
     # what weighs nothing (a letter) always fits, even in hands already over their carry
