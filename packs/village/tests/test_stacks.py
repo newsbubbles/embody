@@ -126,19 +126,25 @@ def test_given_one_at_a_time_they_end_up_one_stack(yard):
     assert w.get(glass(eng, "Ada")[0][0])["state"]["given_by"] == w.find(name="Bel")[0]["id"]
 
 
-def test_a_payment_from_a_stack_names_its_count(yard):
-    # leaving count out gives the whole stack; for a price that overpays, so a payment with no count is refused
+def test_a_stack_is_given_by_number(yard):
+    # with no count, a stack is refused and the giver is told to choose a number; a single thing needs none
     eng, gm, ada, bel = yard
     with pytest.raises(Rejected) as r:
+        bel.act("give", "Ada", params={"item": "Emberglass"})
+    assert "you hold 2 of Emberglass: say count, 1 to 2 (count 2 gives all of them)" in r.value.reason
+    with pytest.raises(Rejected) as r:
         bel.act("give", "Ada", params={"item": "Emberglass", "pays_for": "a skin of water"})
-    assert "say count for how many pay for a skin of water (count 2 pays with all of them)" in r.value.reason
+    assert "say count, 1 to 2, for how many pay for a skin of water" in r.value.reason
+    with pytest.raises(Rejected) as r:
+        bel.act("give", "Ada", params={"item": "Emberglass", "count": 3})
+    assert "you hold 2 of Emberglass: give 1 to 2" in r.value.reason
     assert [n for _, n in glass(eng, "Bel")] == [2]
     r = bel.act("give", "Ada", params={"item": "Emberglass", "count": 1, "pays_for": "a skin of water"})
     given = [e for e in r["events"] if e["kind"] == "given"][0]["payload"]
     assert given["count"] == 1 and given["pays_for"] == "a skin of water"
     assert [n for _, n in glass(eng, "Bel")] == [1] and [n for _, n in glass(eng, "Ada")] == [1]
-    bel.act("give", "Ada", params={"item": "Emberglass", "pays_for": "a skin of water"})  # one left: no count needed
-    assert glass(eng, "Bel") == []
+    bel.act("give", "Ada", params={"item": "Emberglass"})  # one left: a single thing needs no count
+    assert glass(eng, "Bel") == [] and [n for _, n in glass(eng, "Ada")] == [2]
 
 
 def test_gifts_join_what_was_already_there(yard):

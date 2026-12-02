@@ -11,7 +11,8 @@ def how_many(ctx, it):
 
 def check(ctx):
     if not ctx.params or "item" not in ctx.params:
-        return ("say what to give: params {\"item\": <id or name of something you hold>, \"count\": how many of a stack, "
+        return ("say what to give: params {\"item\": <id or name of something you hold>, \"count\": how many of a stack "
+                "(a stack needs one), "
                 "\"pays_for\": what it pays for, when it is a price paid and not a gift}")
     it = find_item(ctx)
     if it is None:
@@ -19,14 +20,14 @@ def check(ctx):
     if ctx.target.parent.id != ctx.actor.parent.id:
         return "they are not here"
     have = ctx.count(it)
-    paid = pays_for(ctx)
-    if paid and ctx.params.get("count") is None and have > 1:
-        # leaving count out gives the whole stack: right for a gift, too easy to overpay with for a price
-        return ("you hold " + str(have) + " of " + it.name + ": say count for how many pay for " + paid
-                + " (count " + str(have) + " pays with all of them)")
+    if ctx.params.get("count") is None and have > 1:
+        # a stack is handed over by number: with none, the giver says how many rather than losing the lot
+        paid = pays_for(ctx)
+        return ("you hold " + str(have) + " of " + it.name + ": say count, 1 to " + str(have)
+                + (", for how many pay for " + paid if paid else "") + " (count " + str(have) + " gives all of them)")
     n = how_many(ctx, it)
     if n < 1 or n > have:
-        return "you hold " + str(have) + " of " + it.name + ": give 1 to " + str(have) + ", or leave count out for all of it"
+        return "you hold " + str(have) + " of " + it.name + ": give 1 to " + str(have)
     # what weighs nothing (a letter) always fits, even in hands already over their carry
     weight = ctx.bulk(it) * n / have
     if ctx.target.state.carry and weight > 0 and ctx.load(ctx.target) + weight > float(ctx.target.state.carry):
