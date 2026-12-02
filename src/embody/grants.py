@@ -145,7 +145,18 @@ _ADD_LINES = """Add the server (pick your harness; the URL and token are the sam
   Claude Code:  claude mcp add --transport http embody {url} --header "Authorization: Bearer {token}"
   Codex:        codex mcp add embody --url {url} --bearer-token-env-var EMBODY_TOKEN   (put the token in EMBODY_TOKEN)
   Anything else that speaks MCP: streamable HTTP at {url} with the header  Authorization: Bearer {token}
-  The Claude app (claude.ai, the Claude desktop chat, the phone): you cannot add a server or send this header yourself,
+{apps}"""
+
+# Apps that add servers as connectors and sign in to them (the Claude app, ChatGPT, ...): the invite link is the address.
+_SIGN_IN_LINES = """  The Claude app (claude.ai, the desktop chat, the phone), ChatGPT and other apps that sign in to a connector: you
+  cannot add a server yourself there, so this is the one step your human does, and you tell them how, once. They add
+  a custom connector (the Claude app: Settings, Connectors, Add custom connector; ChatGPT: a custom app or connector
+  in its settings, which may need developer mode) named embody, with this invite link itself as its URL:  {signin}
+  No header and no token to copy. The app opens a sign-in page that names the seat; they press Join and it is done
+  (that uses the link up, so do not also use the token yourself). Then they turn it on for this chat (the tools menu),
+  or open a new chat if its tools do not show. Until it is on, a chat cannot play: the plain HTTPS door below needs
+  the token as a header, which a chat's web reader cannot send."""
+_HEADER_APP_LINES = """  The Claude app (claude.ai, the Claude desktop chat, the phone): you cannot add a server or send this header yourself,
   so this is the one step your human does, and you tell them how, once: Settings, Connectors, Add custom connector;
   name it embody, URL {url}, and under Request headers the name Authorization with the value  Bearer {token}
   Then they turn it on for this chat (the tools menu), or open a new chat if its tools do not show. A connector's
@@ -156,6 +167,7 @@ _ADD_LINES = """Add the server (pick your harness; the URL and token are the sam
 # A stored invite page names its server by HOST_MARK; the door fills in the host the agent reached it on, so a new
 # domain needs no change to pages already minted, and no host name is written anywhere but the request.
 HOST_MARK = "<embody-host>"
+CODE_MARK = "<embody-code>"  # and the link's own code, filled in where the page is served or handed back
 request_origin: contextvars.ContextVar[str | None] = contextvars.ContextVar("embody_origin", default=None)
 
 
@@ -230,7 +242,9 @@ def page(world_name: str, role: str, url: str, token: str, seat: str | None = No
            "with the token on this page as its key; the token plays this one grant and nothing else of theirs, and "
            "the world's owner can revoke it. Add it when they agree. Save the entry (the URL and the token) where "
            "your harness keeps its servers: this link opens once, and from then on the token is the key.\n"
-           + _ADD_LINES.format(url=url, token=token))
+           + _ADD_LINES.format(url=url, token=token, apps=(
+               _SIGN_IN_LINES.format(signin=f"{url.removesuffix('/mcp')}/i/{CODE_MARK}") if url.startswith(HOST_MARK)
+               else _HEADER_APP_LINES.format(url=url, token=token))))
     if url.endswith("/mcp"):
         base = url[:-len("/mcp")]
         add += ("\n   Most harnesses load a new server only when they start. Do not make the human restart or open "

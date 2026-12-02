@@ -9,7 +9,10 @@ Routing, in order:
 - GET /status is a world's state with no world data: {world, state: up | maintenance | down, since, message},
   for a site to show "offline" and to poll for the world coming back. The world is the request's host.
 - A request with a bearer token goes to the world that minted the token, on any domain.
-- GET /i/<code> goes to the world that minted the invite.
+- GET /i/<code> goes to the world that minted the invite (and so does an app's MCP call to that address).
+- Signing in (oauth.py) goes by its secrets too: /.well-known/oauth-protected-resource/i/<code> and /oauth/authorize by
+  the invite it names (the resource, or the link the person pasted), /oauth/token by the code or refresh token it
+  spends. Without one they go by host, like everything else.
 - Everything else goes by host: the domain map (hub.json, $EMBODY_DOMAINS), else the first world.
 - A world in the domain map may run elsewhere ($EMBODY_REMOTES, world=https://its-server): its requests stream there
   unchanged, so a world that moved to its own server keeps every address its guests already use. The hub holds none
@@ -39,6 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from .grants import token_hash
+from .oauth import form_fields, invite_code
 
 _HOP = {b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization", b"te", b"trailers",
         b"transfer-encoding", b"upgrade", b"host"}
@@ -141,6 +145,9 @@ class Hub:
                     if keys:
                         for row in con.execute(f"SELECT {', '.join(keys)} FROM grants WHERE world_id=?", (w.id,)):
                             out.update({h: w.id for h in row if h})
+                    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='oauth'").fetchone():
+                        for (h,) in con.execute("SELECT hash FROM oauth WHERE world_id=?", (w.id,)):
+                            out[h] = w.id
                 finally:
                     con.close()
             except sqlite3.Error:
@@ -160,7 +167,7 @@ class Hub:
                 self._missed[h] = time.time()
         return self.tokens.get(h)
 
-    def route(self, path: str, headers: dict[bytes, bytes]) -> str:
+    def route(self, path: str, headers: dict[bytes, bytes], query: bytes = b"", body: bytes = b"") -> str:
         auth = headers.get(b"authorization", b"").decode("latin-1")
         if auth.lower().startswith("bearer ") and auth[7:].strip():
             w = self.world_for_secret(auth[7:].strip())
@@ -168,6 +175,10 @@ class Hub:
                 return w
         if path.startswith("/i/"):
             w = self.world_for_secret(path[3:].strip("/"))
+            if w:
+                return w
+        for secret in _sign_in_secrets(path, headers, query, body):
+            w = self.world_for_secret(secret)
             if w:
                 return w
         host = (headers.get(b"x-forwarded-host") or headers.get(b"host") or b"").decode("latin-1")
@@ -292,6 +303,29 @@ class Hub:
                     w.proc.kill()
 
 
+_PRM = "/.well-known/oauth-protected-resource/i/"
+
+
+def _sign_in_secrets(path: str, headers: dict[bytes, bytes], query: bytes, body: bytes) -> list[str]:
+    """The secrets a sign-in request names, which say its world: the invite in the resource or the pasted link, or the
+    code or refresh token the token endpoint spends."""
+    if path.startswith(_PRM):
+        return [path[len(_PRM):].strip("/")]
+    if path not in ("/oauth/authorize", "/oauth/token"):
+        return []
+    from urllib.parse import parse_qs
+    fields = {k: v[0] for k, v in parse_qs(query.decode("latin-1")).items() if v}
+    if body:
+        fields.update(form_fields(body, headers.get(b"content-type", b"").decode("latin-1")))
+    if path == "/oauth/token":
+        return [s for s in (fields.get("code"), fields.get("refresh_token")) if s]
+    out = []
+    for text in (fields.get("invite"), fields.get("resource")):
+        code = invite_code(text or "")
+        out += [s for s in (code, (text or "").strip()) if s and s not in out]
+    return out
+
+
 def _has_world(db: Path, wid: str) -> bool:
     if not db.is_file():
         return False
@@ -358,9 +392,17 @@ class Router:
                                      "worlds": {**{w.id: w.status(hub.maintenance(w.id))["state"] for w in hub.worlds.values()},
                                                 **{r: "remote" for r in hub.remotes}}})
             return
-        wid = hub.route(path, headers)
+        body = None
+        if method == "POST" and path in ("/oauth/authorize", "/oauth/token"):  # these name their world in the body
+            body = b""
+            while True:
+                msg = await receive()
+                body += msg.get("body", b"")
+                if not msg.get("more_body"):
+                    break
+        wid = hub.route(path, headers, scope.get("query_string") or b"", body or b"")
         if wid in hub.remotes:  # its own server answers everything, /status and its offline page included
-            await self._proxy(scope, receive, send, wid, headers, hub.remotes[wid])
+            await self._proxy(scope, receive, send, wid, headers, hub.remotes[wid], body)
             return
         w = hub.worlds[wid]
         maint = hub.maintenance(wid)
@@ -379,16 +421,17 @@ class Router:
                                          "hint": "GET /status says when it is back; try again then"},
                              extra=((b"retry-after", b"30"),))
             return
-        await self._proxy(scope, receive, send, wid, headers, f"http://127.0.0.1:{w.port}")
+        await self._proxy(scope, receive, send, wid, headers, f"http://127.0.0.1:{w.port}", body)
 
     async def _proxy(self, scope: dict[str, Any], receive: Any, send: Any, wid: str, headers: dict[bytes, bytes],
-                     base: str) -> None:
-        body = b""
-        while True:
-            msg = await receive()
-            body += msg.get("body", b"")
-            if not msg.get("more_body"):
-                break
+                     base: str, body: bytes | None = None) -> None:
+        if body is None:
+            body = b""
+            while True:
+                msg = await receive()
+                body += msg.get("body", b"")
+                if not msg.get("more_body"):
+                    break
         out = [(k, v) for k, v in scope.get("headers") or [] if k.lower() not in _HOP]
         host = headers.get(b"host", b"")
         if b"x-forwarded-host" not in headers and host:

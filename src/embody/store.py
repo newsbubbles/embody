@@ -130,6 +130,21 @@ CREATE TABLE IF NOT EXISTS grants (
     PRIMARY KEY (world_id, id)
 );
 CREATE INDEX IF NOT EXISTS grants_token ON grants (token_hash);
+CREATE TABLE IF NOT EXISTS oauth (
+    world_id TEXT NOT NULL, id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    grant_id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL DEFAULT '',
+    challenge TEXT NOT NULL DEFAULT '',
+    resource TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL,
+    expires REAL,
+    PRIMARY KEY (world_id, id)
+);
+CREATE INDEX IF NOT EXISTS oauth_hash ON oauth (hash, kind);
+CREATE INDEX IF NOT EXISTS oauth_grant ON oauth (world_id, grant_id);
 CREATE TABLE IF NOT EXISTS rules_change (
     world_id TEXT NOT NULL, id TEXT NOT NULL,
     version INTEGER NOT NULL,
@@ -192,6 +207,7 @@ JSON_COLS = {
     "scheduled": {"payload"},
     "principal": {"capabilities"},
     "grants": {"scope", "limits", "held", "parts"},
+    "oauth": set(),
     "rules_change": {"recheck", "guide", "retired"},
     "seat_offer": set(),
     "links": {"accept"},

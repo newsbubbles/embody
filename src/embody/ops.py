@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
-from .grants import (HOST_MARK, LINK_HOURS, link_for, request_origin, new_code, page, AUTHOR_ROLE, BUILDER, MIND, NARRATOR as NARRATOR_ROLE, OBSERVER_ROLE, ORACLE, OWNER, PLAYER, ROLES, ROLE_DOC,
+from .grants import (CODE_MARK, HOST_MARK, LINK_HOURS, link_for, request_origin, new_code, page, AUTHOR_ROLE, BUILDER, MIND, NARRATOR as NARRATOR_ROLE, OBSERVER_ROLE, ORACLE, OWNER, PLAYER, ROLES, ROLE_DOC,
                      active, active as _grant_active, allowed, caps_for, guides_line, new_token, paste, principal_id_for, role_for, token_hash)
 from .asks import (ASK_PER_HOUR, REPLY_PER_HOUR as ASK_REPLY_PER_HOUR, ANSWER_MAX as ASK_ANSWER_MAX, CREDIT_MAX as ASK_CREDIT_MAX, FIELDS as ASK_FIELDS,
                    KINDS as ASK_KINDS,
@@ -233,8 +233,12 @@ class Engine:
                        scope=scope, grant=grant)
 
     def grant_for_token(self, token: str) -> dict[str, Any] | None:
+        """The live grant a bearer stands for: its own token, or an access token an app got by signing in (oauth)."""
         rows = self.store.query("grants", "token_hash=?", (token_hash(token),), limit=1)
         g = rows[0] if rows else None
+        if g is None:
+            from .oauth import grant_for_access
+            g = grant_for_access(self, token)
         return g if g and _grant_active(g, self.wall()) else None
 
     def session_for_token(self, token: str) -> "Session | None":
@@ -287,7 +291,7 @@ class Engine:
             return 410, {"ok": False, "reason": "this invite link is older than a day and has gone stale",
                          "hint": "ask the host for a fresh one"}
         base = origin or (self.url_now() or "").removesuffix("/mcp")
-        return 200, (g.get("page") or "").replace(HOST_MARK, base)
+        return 200, (g.get("page") or "").replace(HOST_MARK, base).replace(CODE_MARK, code)
 
 
 FIND_PAGE = 100  # the most find returns at once; offset pages through the rest
@@ -1454,7 +1458,7 @@ class Session:
         code = new_code()
         link = link_for(url, code)
         stored = self._page(role, eid, sc, brief, template, note, url, token, bool(link), parts=pts)
-        text = stored.replace(HOST_MARK, url.removesuffix("/mcp"))
+        text = stored.replace(HOST_MARK, url.removesuffix("/mcp")).replace(CODE_MARK, code)
         exp = (now + float(expires) * 3600.0) if expires else None
         code_exp = min(now + LINK_HOURS * 3600.0, exp) if exp else now + LINK_HOURS * 3600.0
         row = {"world_id": w.id, "id": "g" + secrets.token_hex(4), "principal_id": pid, "role": role, "scope": sc,
@@ -1525,7 +1529,7 @@ class Session:
     def relink(self, grant: str) -> dict[str, Any]:
         """(owner) A guest lost their token, or their link went stale: the same grant (principal, seat, scope, brief,
         limits, expiry) gets a fresh token and a fresh link, good once and for a day. The old token stops working at
-        once. Returns the paste, as invite does."""
+        once, and so does every app that signed in with it. Returns the paste, as invite does."""
         self._tick()
         w = self.world
         g = w.store.get("grants", w.id, str(grant))
@@ -1542,12 +1546,14 @@ class Session:
         stored = self._page(g["role"], g.get("entity_id"), list(g.get("scope") or []), g.get("brief"), g.get("template"),
                             self._limits_note(lim, g["role"]) if lim else "", url, token, bool(link),
                             parts=list(g.get("parts") or []))
-        text = stored.replace(HOST_MARK, url.removesuffix("/mcp"))
+        text = stored.replace(HOST_MARK, url.removesuffix("/mcp")).replace(CODE_MARK, code)
         exp = g.get("expires")
         code_exp = min(now + LINK_HOURS * 3600.0, float(exp)) if exp else now + LINK_HOURS * 3600.0
         w.store.set("grants", w.id, g["id"], token_hash=token_hash(token), spent_hash=None,
                     code_hash=token_hash(code) if link else None, code_expires=code_exp if link else None,
                     page=stored if link else None)
+        from .oauth import forget
+        forget(self.engine, w.id, g["id"])  # every app signed in with the seat is signed out with the old token
         label = g.get("label") or ""
         return {"ok": True, "id": g["id"], "principal": g["principal_id"], "role": g["role"], "entity": g.get("entity_id"),
                 "token": token, "url": url or None, "link": link, "link_expires": code_exp if link else None,

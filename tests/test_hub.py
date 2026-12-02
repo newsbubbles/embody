@@ -225,3 +225,29 @@ def test_a_world_on_its_own_server_is_forwarded_by_its_domain_and_the_others_sta
         stop.set()
         for hub in hubs:
             hub.stop()
+
+
+def test_signing_in_goes_to_the_world_the_invite_names_on_any_domain(tmp_path):
+    from urllib.parse import urlencode
+    from embody import oauth
+    built(tmp_path, "two-rooms")
+    built(tmp_path, "ferry-at-dusk")
+    hub = Hub(["two-rooms", "ferry-at-dusk"], tmp_path / "data")
+    eng = Engine(tmp_path / "data" / "worlds" / "ferry-at-dusk.db", workspace=tmp_path / "ws", record=False)
+    gm = eng.session("host", capabilities=[AUTHOR], world_id="ferry-at-dusk")
+    eng.public_url = "https://ferry.example/mcp"
+    inv = gm.invite("player", entity="Traveler", label="new")
+    code = inv["link"].rsplit("/i/", 1)[1]
+    host = {b"host": b"rooms.example"}  # the first world's domain: only the secrets can say ferry
+    form = {b"host": b"rooms.example", b"content-type": b"application/x-www-form-urlencoded"}
+    assert hub.route(f"/.well-known/oauth-protected-resource/i/{code}", host) == "ferry-at-dusk"
+    q = urlencode({"resource": f"https://rooms.example/i/{code}"}).encode()
+    assert hub.route("/oauth/authorize", host, q) == "ferry-at-dusk"
+    assert hub.route("/oauth/authorize", form, b"", urlencode({"invite": inv["link"]}).encode()) == "ferry-at-dusk"
+    assert hub.route("/oauth/authorize", form, b"", urlencode({"invite": inv["token"]}).encode()) == "ferry-at-dusk"
+    assert hub.route("/oauth/authorize", form, b"", b"invite=nonsense") == "two-rooms"  # nothing names it: by host
+    _, reg = oauth.register({"redirect_uris": ["http://127.0.0.1/cb"]})
+    g, _ = oauth.sign_in(eng, code)
+    grant = oauth.approve(eng, g, reg["client_id"], "http://127.0.0.1/cb", "x" * 43, "")
+    assert hub.route("/oauth/token", form, b"", urlencode({"code": grant}).encode()) == "ferry-at-dusk"
+    eng.store.close()

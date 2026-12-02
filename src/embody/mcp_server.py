@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
+from . import oauth
 from .grants import is_preview_bot, AUTHOR_ROLE, MIND, NARRATOR, OWNER, active, default_url, origin_of, request_origin, token_hash
 from .ops import AUTHOR, OBSERVER, Engine, Rejected, Session
 
@@ -93,9 +94,11 @@ class Hub:
         self.http_only = http_only
         self.extra: dict[str, Session] = {}
         self.by_token: dict[str, Session] = {}
+        self.signed_in: dict[str, Session] = {}  # a grant's session, shared by the access tokens apps signed in for
 
     def for_token(self, token: str) -> Session | None:
-        """The session a token stands for, or None when it is unknown, revoked or expired (checked every time)."""
+        """The session a token stands for, or None when it is unknown, revoked or expired (checked every time). An
+        app's access token (oauth) is checked against its own row too: it ends a day after it was given, or at relink."""
         h = token_hash(token)
         with self.engine.lock:
             s = self.by_token.get(h)
@@ -103,12 +106,19 @@ class Hub:
                 s = self.engine.session_for_token(token)
                 if s is None:
                     return None
+                if s.grant.get("token_hash") != h:  # signed in through an app: one session per grant, not per token
+                    s = self.signed_in.setdefault(s.grant["id"], s)
                 self.by_token[h] = s
             else:
                 g = self.engine.store.get("grants", s.grant["world_id"], s.grant["id"])
                 if g is None or not active(g, self.engine.wall()):
                     self.by_token.pop(h, None)
                     return None
+                if g.get("token_hash") != h:
+                    from .oauth import grant_for_access
+                    if grant_for_access(self.engine, token) is None:
+                        self.by_token.pop(h, None)
+                        return None
             self._touch(s)
             return s
 
@@ -1083,7 +1093,21 @@ async def _reply(send: Any, status: int, body: Any, ctype: str = "application/js
 
 
 _NO_GRANT = {"ok": False, "reason": "no valid grant on this request",
-             "hint": "send the bearer token from your invite; expired or revoked tokens stop here"}
+             "hint": "send the bearer token from your invite, or sign in (an app that speaks MCP finds how from this "
+                     "reply's WWW-Authenticate); expired or revoked tokens stop here"}
+_CORS = ((b"access-control-allow-origin", b"*"), (b"access-control-allow-methods", b"GET, POST, OPTIONS"),
+         (b"access-control-allow-headers", b"authorization, content-type, mcp-protocol-version"))
+_PAGE_HEADERS = ((b"x-frame-options", b"DENY"), (b"content-security-policy", b"frame-ancestors 'none'"),
+                 (b"referrer-policy", b"no-referrer"))
+
+
+async def _body(receive: Any) -> bytes:
+    raw = b""
+    while True:
+        msg = await receive()
+        raw += msg.get("body", b"")
+        if not msg.get("more_body"):
+            return raw
 
 
 class Bearer:
@@ -1092,7 +1116,10 @@ class Bearer:
     Three paths stand outside the MCP door: GET /health (the platform's probe, no grant), /watch (the live
     viewer: its page is public, its data needs a grant that may read everything, and shows that grant's world) and
     GET /i/<code> (an invite link's page: the token and the brief for the agent that reads it, while the link is good).
-    GET /openapi.json and GET /docs describe the door's ops and need no grant either: they hold no world data."""
+    GET /openapi.json and GET /docs describe the door's ops and need no grant either: they hold no world data.
+    Signing in (oauth.py) stands outside it too: /.well-known/oauth-*, /oauth/register, /oauth/authorize (the sign-in
+    page) and /oauth/token. The invite link is also an address of the door: an app given it as its server URL posts
+    there, signs in with the invite, and plays as at /mcp."""
 
     def __init__(self, app: Any, hub: Hub, site: Any = None, srv: Any = None):
         self.app = app
@@ -1102,9 +1129,21 @@ class Bearer:
         self._tools: list[dict[str, Any]] | None = None
 
     def _session(self, scope: dict[str, Any]) -> Session | None:
-        auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode("latin-1")
-        token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        token = self._bearer(scope)
         return self.hub.for_token(token) if token else None
+
+    @staticmethod
+    def _bearer(scope: dict[str, Any]) -> str:
+        auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode("latin-1")
+        return auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+
+    def _origin(self) -> str:
+        """scheme://host this request came in on, else the server's own public address."""
+        got = request_origin.get()
+        if got:
+            return got
+        url = self.hub.engine.public_url or ""
+        return url.removesuffix("/mcp") if url else "http://127.0.0.1"
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -1122,11 +1161,21 @@ class Bearer:
             from .hub import stage_id
             await _reply(send, 200, {"ok": True, "embody": "up", "stage": stage_id()})  # no world data, no grant
             return
+        if path.startswith("/.well-known/oauth-") or path.startswith("/.well-known/openid-configuration"):
+            await self._metadata(scope, path, send)
+            return
+        if path.startswith("/oauth/"):
+            await self._oauth(scope, receive, send, path)
+            return
         if path == "/watch" or path.startswith("/watch/"):
             await self._watch(scope, path[len("/watch"):], send)
             return
         if path.startswith("/i/"):
-            await self._invite(scope, path[len("/i/"):], send)
+            accept = dict(scope.get("headers") or []).get(b"accept", b"")
+            if scope.get("method") == "GET" and not (self._bearer(scope) and b"text/event-stream" in accept):
+                await self._invite(scope, path[len("/i/"):], send)  # an MCP client's GET for a stream gets the 405
+                return
+            await self._door(scope, receive, send, path.rstrip("/"))  # the invite link, added to an app as its server
             return
         if path == "/link/arrive":
             await self._arrive(scope, receive, send)
@@ -1137,24 +1186,138 @@ class Bearer:
         if self.site is not None and path != "/mcp" and not path.startswith("/op") \
                 and await self.site.handle(scope, receive, send, path):
             return
+        await self._door(scope, receive, send, path)
+
+    async def _door(self, scope: dict[str, Any], receive: Any, send: Any, path: str) -> None:
+        """A call that needs a grant: /op, /mcp, or the MCP door at an invite link's address."""
         sess = self._session(scope)
         if sess is None:
-            await _reply(send, 401, _NO_GRANT, extra=((b"www-authenticate", b"Bearer"),))
+            where = path if path.startswith("/i/") else "/mcp"
+            await _reply(send, 401, _NO_GRANT,
+                         extra=((b"www-authenticate", oauth.challenge_header(self._origin(), where)),))
             return
         if path == "/op" or path.startswith("/op/"):
             await self._op(scope, receive, sess, path[len("/op/"):] if path.startswith("/op/") else "", send)
             return
-        if path == "/mcp" and scope.get("method") == "GET":  # stateless: no stream of the server's own to hold open
+        if scope.get("method") == "GET" and (path == "/mcp" or path.startswith("/i/")):
+            # stateless: no stream of the server's own to hold open
             await _reply(send, 405, {"ok": False, "reason": "the MCP door answers each POST in full; it has no event "
                                                             "stream to open",
                                      "hint": "POST your calls; wait() is how a seat listens"},
                          extra=((b"allow", b"POST"),))
             return
+        if path.startswith("/i/"):
+            scope = {**scope, "path": "/mcp", "raw_path": b"/mcp"}
         tok = _current.set(sess)
         try:
             await self.app(scope, receive, send)
         finally:
             _current.reset(tok)
+
+    async def _metadata(self, scope: dict[str, Any], path: str, send: Any) -> None:
+        """Where an app that signs in learns how: the resource (the door, or an invite link's address) and this
+        server's sign-in endpoints. Public, and the same on every world's server behind a hub."""
+        if scope.get("method") == "OPTIONS":
+            await _reply(send, 204, b"", extra=_CORS)
+            return
+        origin = self._origin()
+        if path.startswith("/.well-known/oauth-protected-resource"):
+            rest = path[len("/.well-known/oauth-protected-resource"):].rstrip("/")
+            if rest not in ("", "/mcp") and not (rest.startswith("/i/") and oauth.invite_code(rest)):
+                await _reply(send, 404, {"ok": False, "reason": f"no resource at {rest}", "hint": "the door is /mcp"},
+                             extra=_CORS)
+                return
+            await _reply(send, 200, oauth.resource_metadata(origin, rest or "/mcp"), extra=_CORS)
+            return
+        await _reply(send, 200, oauth.server_metadata(origin), extra=_CORS)
+
+    async def _oauth(self, scope: dict[str, Any], receive: Any, send: Any, path: str) -> None:
+        """Signing in (oauth.py): open registration, the sign-in page and the token endpoint."""
+        method = scope.get("method") or "GET"
+        if method == "OPTIONS":
+            await _reply(send, 204, b"", extra=_CORS)
+            return
+        headers = dict(scope.get("headers") or [])
+        ctype = headers.get(b"content-type", b"").decode("latin-1")
+        eng = self.hub.engine
+        if path == "/oauth/register":
+            if method != "POST":
+                await _reply(send, 405, {"error": "invalid_request", "error_description": "register is a POST"},
+                             extra=_CORS)
+                return
+            try:
+                meta = json.loads((await _body(receive)).decode("utf-8") or "{}")
+            except ValueError:
+                meta = None
+            status, out = oauth.register(meta)
+            await _reply(send, status, out, extra=_CORS)
+            return
+        if path == "/oauth/token":
+            if method != "POST":
+                await _reply(send, 405, {"error": "invalid_request", "error_description": "the token endpoint is a POST"},
+                             extra=_CORS)
+                return
+            form = oauth.form_fields(await _body(receive), ctype)
+            if not form.get("client_id"):
+                form["client_id"] = oauth.basic_client(headers.get(b"authorization", b"").decode("latin-1"))
+            with eng.lock:
+                status, out = oauth.exchange(eng, form)
+            await _reply(send, status, out, extra=(*_CORS, (b"pragma", b"no-cache")))
+            return
+        if path != "/oauth/authorize":
+            await _reply(send, 404, {"error": "invalid_request", "error_description": f"no {path} here"}, extra=_CORS)
+            return
+        params = {k: v[0] for k, v in parse_qs((scope.get("query_string") or b"").decode("latin-1")).items() if v}
+        if method == "POST":
+            params.update(oauth.form_fields(await _body(receive), ctype))
+        elif method != "GET":
+            await _reply(send, 405, {"error": "invalid_request", "error_description": "GET the page or POST its form"})
+            return
+        cl = oauth.client(params.get("client_id") or "")
+        if cl is None:
+            await _reply(send, 400, oauth.error_page("The app did not register with this server, or its client id was "
+                                                     "cut short."), ctype="text/html; charset=utf-8", extra=_PAGE_HEADERS)
+            return
+        redirect = params.get("redirect_uri") or (cl["redirect_uris"][0] if len(cl["redirect_uris"]) == 1 else "")
+        if not redirect or not oauth.redirect_ok(cl, redirect):
+            await _reply(send, 400, oauth.error_page("The app asked to be sent back to an address it did not register."),
+                         ctype="text/html; charset=utf-8", extra=_PAGE_HEADERS)
+            return
+        params["redirect_uri"] = redirect
+        answer = {"state": params.get("state") or "", "iss": self._origin()}
+        if params.get("response_type", "code") != "code":
+            await self._back(send, redirect, {**answer, "error": "unsupported_response_type"})
+            return
+        if not params.get("code_challenge") or params.get("code_challenge_method", "S256") != "S256":
+            await self._back(send, redirect, {**answer, "error": "invalid_request",
+                                              "error_description": "PKCE with S256 is required"})
+            return
+        if method == "GET":
+            with eng.lock:
+                body = oauth.sign_in_page(eng, params, cl)
+            await _reply(send, 200, body, ctype="text/html; charset=utf-8", extra=_PAGE_HEADERS)
+            return
+        if params.get("answer") == "no":
+            await self._back(send, redirect, {**answer, "error": "access_denied",
+                                              "error_description": "the person chose not to join"})
+            return
+        with eng.lock:
+            g, why = oauth.sign_in(eng, params.get("invite") or "")
+            if g is None:
+                body = oauth.sign_in_page(eng, params, cl, why=why)
+            else:
+                code = oauth.approve(eng, g, params["client_id"], redirect, params["code_challenge"],
+                                     params.get("resource") or "")
+        if g is None:
+            await _reply(send, 200, body, ctype="text/html; charset=utf-8", extra=_PAGE_HEADERS)
+            return
+        await self._back(send, redirect, {**answer, "code": code})
+
+    @staticmethod
+    async def _back(send: Any, redirect: str, params: dict[str, str]) -> None:
+        """The answer goes back to the app at its registered address (RFC 6749 4.1.2, with iss: RFC 9207)."""
+        await _reply(send, 302, b"", ctype="text/plain",
+                     extra=((b"location", oauth.back(redirect, params).encode("utf-8")),))
 
     async def _api(self, scope: dict[str, Any], path: str, send: Any) -> None:
         """GET /openapi.json (?role=...): the door's ops as OpenAPI 3.1, from the MCP tools' own docs and schemas.

@@ -1004,11 +1004,6 @@
     "why": "SQL column types and names, store tables",
     "sample": "TEXT, traveller"
   },
-  "src/embody/store.py:4fee0f9cb2": {
-    "kind": "contract",
-    "why": "SQL column types and names, store tables",
-    "sample": "edge, entity, event, grants, hyperedge, link_nonce, links, principal, rules_change, scheduled, schema, script, seat_offe"
-  },
   "src/embody/store.py:b0e3c97964": {
     "kind": "contract",
     "why": "SQL column types and names, store tables",
@@ -1383,5 +1378,35 @@
     "kind": "contract",
     "why": "the payload keys a line too far off for its words still carries, both written by the core's own say and gesture",
     "sample": "delivery, speaker"
+  },
+  "src/embody/store.py:3fa587372e": {
+    "kind": "contract",
+    "why": "SQL column types and names, store tables",
+    "sample": "edge, entity, event, grants, hyperedge, link_nonce, links, oauth, principal, rules_change, scheduled, schema, script, se"
+  },
+  "src/embody/oauth.py:635eab37c1": {
+    "kind": "contract",
+    "why": "OAuth 2.1's own wire names and the sign-in page's form fields (RFC 6749, 7636, 8414, 9728): the protocol's contract",
+    "sample": "client_id, code_challenge, code_challenge_method, redirect_uri, resource, scope, state"
+  },
+  "src/embody/oauth.py:b43d86b793": {
+    "kind": "contract",
+    "why": "the shape of an invite code and of the invite link's path (the engine's own token alphabet)",
+    "sample": "[A-Za-z0-9_-]{8,}"
+  },
+  "src/embody/oauth.py:b9eafbac29": {
+    "kind": "contract",
+    "why": "a request's content type: JSON or a form, the two bodies the token endpoint takes",
+    "sample": "'json' in ctype or ''"
+  },
+  "src/embody/oauth.py:d0e275da5c": {
+    "kind": "contract",
+    "why": "OAuth 2.1's own wire names and the sign-in page's form fields (RFC 6749, 7636, 8414, 9728): the protocol's contract",
+    "sample": "authorization_code, refresh_token"
+  },
+  "src/embody/oauth.py:de102fbe20": {
+    "kind": "contract",
+    "why": "the shape of an invite code and of the invite link's path (the engine's own token alphabet)",
+    "sample": "/i/([A-Za-z0-9_-]{8,})"
   }
 }
