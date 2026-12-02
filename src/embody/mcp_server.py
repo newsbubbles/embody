@@ -1223,7 +1223,7 @@ class Bearer:
         origin = self._origin()
         if path.startswith("/.well-known/oauth-protected-resource"):
             rest = path[len("/.well-known/oauth-protected-resource"):].rstrip("/")
-            if rest not in ("", "/mcp") and not (rest.startswith("/i/") and oauth.invite_code(rest)):
+            if rest not in ("", "/mcp") and not (rest.startswith(oauth.LINK) and oauth.invite_code(rest)):
                 await _reply(send, 404, {"ok": False, "reason": f"no resource at {rest}", "hint": "the door is /mcp"},
                              extra=_CORS)
                 return
@@ -1238,7 +1238,6 @@ class Bearer:
             await _reply(send, 204, b"", extra=_CORS)
             return
         headers = dict(scope.get("headers") or [])
-        ctype = headers.get(b"content-type", b"").decode("latin-1")
         eng = self.hub.engine
         if path == "/oauth/register":
             if method != "POST":
@@ -1257,7 +1256,7 @@ class Bearer:
                 await _reply(send, 405, {"error": "invalid_request", "error_description": "the token endpoint is a POST"},
                              extra=_CORS)
                 return
-            form = oauth.form_fields(await _body(receive), ctype)
+            form = oauth.form_fields(await _body(receive))
             if not form.get("client_id"):
                 form["client_id"] = oauth.basic_client(headers.get(b"authorization", b"").decode("latin-1"))
             with eng.lock:
@@ -1267,9 +1266,10 @@ class Bearer:
         if path != "/oauth/authorize":
             await _reply(send, 404, {"error": "invalid_request", "error_description": f"no {path} here"}, extra=_CORS)
             return
-        params = {k: v[0] for k, v in parse_qs((scope.get("query_string") or b"").decode("latin-1")).items() if v}
+        query = (scope.get("query_string") or b"").decode("latin-1")
+        params = {k: v[0] for k, v in parse_qs(query).items() if v}
         if method == "POST":
-            params.update(oauth.form_fields(await _body(receive), ctype))
+            params.update(oauth.form_fields(await _body(receive)))
         elif method != "GET":
             await _reply(send, 405, {"error": "invalid_request", "error_description": "GET the page or POST its form"})
             return
@@ -1294,7 +1294,7 @@ class Bearer:
             return
         if method == "GET":
             with eng.lock:
-                body = oauth.sign_in_page(eng, params, cl)
+                body = oauth.sign_in_page(eng, params, cl, query)
             await _reply(send, 200, body, ctype="text/html; charset=utf-8", extra=_PAGE_HEADERS)
             return
         if params.get("answer") == "no":
@@ -1304,7 +1304,7 @@ class Bearer:
         with eng.lock:
             g, why = oauth.sign_in(eng, params.get("invite") or "")
             if g is None:
-                body = oauth.sign_in_page(eng, params, cl, why=why)
+                body = oauth.sign_in_page(eng, params, cl, query, why=why)
             else:
                 code = oauth.approve(eng, g, params["client_id"], redirect, params["code_challenge"],
                                      params.get("resource") or "")

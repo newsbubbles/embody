@@ -197,9 +197,9 @@ def test_an_mcp_client_signs_in_with_the_invite_link_and_plays(door):
         async with httpx2.AsyncClient(follow_redirects=False, timeout=10) as b:
             page = await b.get(url)
             assert page.status_code == 200 and "Join" in page.text
-            fields = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', page.text))
-            fields = {k: html.unescape(v) for k, v in fields.items()}
-            r = await b.post(f"{origin}/oauth/authorize", data={**fields, "answer": "yes"})
+            action = html.unescape(re.search(r'<form method="post" action="([^"]+)"', page.text).group(1))
+            invite = html.unescape(re.search(r'name="invite" value="([^"]*)"', page.text).group(1))
+            r = await b.post(origin + action, data={"invite": invite, "answer": "yes"})
             assert r.status_code == 302, r.text
             got.update({k: v[0] for k, v in parse_qs(urlsplit(r.headers["location"]).query).items()})
 

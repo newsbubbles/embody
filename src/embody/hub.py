@@ -316,7 +316,7 @@ def _sign_in_secrets(path: str, headers: dict[bytes, bytes], query: bytes, body:
     from urllib.parse import parse_qs
     fields = {k: v[0] for k, v in parse_qs(query.decode("latin-1")).items() if v}
     if body:
-        fields.update(form_fields(body, headers.get(b"content-type", b"").decode("latin-1")))
+        fields.update(form_fields(body))
     if path == "/oauth/token":
         return [s for s in (fields.get("code"), fields.get("refresh_token")) if s]
     out = []

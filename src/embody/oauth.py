@@ -25,7 +25,6 @@ import binascii
 import hashlib
 import html
 import json
-import re
 import secrets
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -38,8 +37,7 @@ if TYPE_CHECKING:
 CODE_SECONDS = 600.0  # an authorization code is good for ten minutes
 ACCESS_SECONDS = 86400.0  # an access token for a day; the app renews it with its refresh token
 SCOPE = "embody"
-_INVITE = re.compile(r"/i/([A-Za-z0-9_-]{8,})")
-_CODE = re.compile(r"[A-Za-z0-9_-]{8,}")
+LINK = "/i/"  # an invite link's path: <origin>/i/<code>
 
 
 # ---- metadata ---------------------------------------------------------------------------------------------------
@@ -54,7 +52,7 @@ def server_metadata(origin: str) -> dict[str, Any]:
     """RFC 8414: where to register, sign in and get tokens."""
     return {"issuer": origin, "authorization_endpoint": f"{origin}/oauth/authorize",
             "token_endpoint": f"{origin}/oauth/token", "registration_endpoint": f"{origin}/oauth/register",
-            "response_types_supported": ["code"], "grant_types_supported": ["authorization_code", "refresh_token"],
+            "response_types_supported": ["code"], "grant_types_supported": list(_GRANTS),
             "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["none"],
             "scopes_supported": [SCOPE], "authorization_response_iss_parameter_supported": True}
 
@@ -101,7 +99,7 @@ def register(meta: Any) -> tuple[int, dict[str, Any]]:
     blob = json.dumps({"r": uris, "n": name}, separators=(",", ":")).encode("utf-8")
     cid = "c." + base64.urlsafe_b64encode(blob).decode("ascii").rstrip("=")
     return 201, {"client_id": cid, "client_name": name or None, "redirect_uris": uris,
-                 "token_endpoint_auth_method": "none", "grant_types": ["authorization_code", "refresh_token"],
+                 "token_endpoint_auth_method": "none", "grant_types": list(_GRANTS),
                  "response_types": ["code"], "scope": SCOPE}
 
 
@@ -139,12 +137,10 @@ def redirect_ok(cl: dict[str, Any], uri: str) -> bool:
 # ---- signing in -------------------------------------------------------------------------------------------------
 
 def invite_code(text: str) -> str | None:
-    """The invite code in a link (.../i/<code>), or the text itself when it is one."""
-    text = (text or "").strip()
-    m = _INVITE.search(text)
-    if m:
-        return m.group(1)
-    return text if _CODE.fullmatch(text) else None
+    """What follows the link's path in a link (.../i/<code>), or the text itself; whether it is a live code is the
+    store's to say, by its hash."""
+    code = (text or "").strip().rsplit(LINK, 1)[-1].strip("/")
+    return code or None
 
 
 def sign_in(eng: "Engine", text: str) -> tuple[dict[str, Any] | None, str]:
@@ -224,40 +220,51 @@ def _bad(error: str, why: str, status: int = 400) -> tuple[int, dict[str, Any]]:
     return status, {"error": error, "error_description": why}
 
 
+def _by_code(eng: "Engine", form: dict[str, str]) -> tuple[int, dict[str, Any]]:
+    """A code (with its PKCE verifier), once."""
+    row = _row(eng, "code", form.get("code") or "")
+    if row is None or (row.get("expires") is not None and float(row["expires"]) <= eng.wall()):
+        return _bad("invalid_grant", "the code is unknown, used or expired: sign in again")
+    eng.store.delete("oauth", row["world_id"], row["id"])  # used once, whatever comes next
+    if form.get("client_id") and form["client_id"] != row["client_id"]:
+        return _bad("invalid_grant", "the code was given to another client")
+    if (form.get("redirect_uri") or "") != (row.get("redirect_uri") or ""):
+        return _bad("invalid_grant", "redirect_uri differs from the one the code was given for")
+    verifier = form.get("code_verifier") or ""
+    want = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii", "replace")).digest()).decode().rstrip("=")
+    if not verifier or not secrets.compare_digest(want, row.get("challenge") or ""):
+        return _bad("invalid_grant", "the PKCE code_verifier does not match the code_challenge")
+    return _renew(eng, row)
+
+
+def _by_refresh(eng: "Engine", form: dict[str, str]) -> tuple[int, dict[str, Any]]:
+    """A refresh token, once: it is swapped for a fresh pair."""
+    row = _row(eng, "refresh", form.get("refresh_token") or "")
+    if row is None:
+        return _bad("invalid_grant", "the refresh token is unknown or used: sign in again with your invite")
+    eng.store.delete("oauth", row["world_id"], row["id"])
+    if form.get("client_id") and form["client_id"] != row["client_id"]:
+        return _bad("invalid_grant", "the refresh token was given to another client")
+    return _renew(eng, row)
+
+
+def _renew(eng: "Engine", row: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    g = _live_grant(eng, row)
+    if g is None:
+        return _bad("invalid_grant", "this seat's grant was revoked or has expired: ask the host for a fresh invite")
+    return 200, _tokens(eng, g, row["client_id"])
+
+
+# the grant types the token endpoint takes, by their names in OAuth; the metadata and registration list these keys
+_GRANTS = {"authorization_code": _by_code, "refresh_token": _by_refresh}
+
+
 def exchange(eng: "Engine", form: dict[str, str]) -> tuple[int, dict[str, Any]]:
-    """The token endpoint: a code (with its PKCE verifier) or a refresh token, for a fresh access token and a fresh
-    refresh token. Codes and refresh tokens work once."""
-    kind = form.get("grant_type") or ""
-    cid = form.get("client_id") or ""
-    if kind == "authorization_code":
-        row = _row(eng, "code", form.get("code") or "")
-        if row is None or (row.get("expires") is not None and float(row["expires"]) <= eng.wall()):
-            return _bad("invalid_grant", "the code is unknown, used or expired: sign in again")
-        eng.store.delete("oauth", row["world_id"], row["id"])  # used once, whatever comes next
-        if cid and cid != row["client_id"]:
-            return _bad("invalid_grant", "the code was given to another client")
-        if (form.get("redirect_uri") or "") != (row.get("redirect_uri") or ""):
-            return _bad("invalid_grant", "redirect_uri differs from the one the code was given for")
-        verifier = form.get("code_verifier") or ""
-        want = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii", "replace")).digest()).decode().rstrip("=")
-        if not verifier or not secrets.compare_digest(want, row.get("challenge") or ""):
-            return _bad("invalid_grant", "the PKCE code_verifier does not match the code_challenge")
-        g = _live_grant(eng, row)
-        if g is None:
-            return _bad("invalid_grant", "this seat's grant was revoked or has expired: ask the host for a fresh invite")
-        return 200, _tokens(eng, g, row["client_id"])
-    if kind == "refresh_token":
-        row = _row(eng, "refresh", form.get("refresh_token") or "")
-        if row is None:
-            return _bad("invalid_grant", "the refresh token is unknown or used: sign in again with your invite")
-        eng.store.delete("oauth", row["world_id"], row["id"])
-        if cid and cid != row["client_id"]:
-            return _bad("invalid_grant", "the refresh token was given to another client")
-        g = _live_grant(eng, row)
-        if g is None:
-            return _bad("invalid_grant", "this seat's grant was revoked or has expired: ask the host for a fresh invite")
-        return 200, _tokens(eng, g, row["client_id"])
-    return _bad("unsupported_grant_type", "grant_type is authorization_code or refresh_token")
+    """The token endpoint: a code or a refresh token, for a fresh access token and a fresh refresh token."""
+    how = _GRANTS.get(form.get("grant_type") or "")
+    if how is None:
+        return _bad("unsupported_grant_type", "grant_type is one of " + ", ".join(_GRANTS))
+    return how(eng, form)
 
 
 def grant_for_access(eng: "Engine", token: str) -> dict[str, Any] | None:
@@ -276,16 +283,9 @@ def forget(eng: "Engine", world_id: str, grant_id: str) -> None:
     eng.store.execute("DELETE FROM oauth WHERE world_id=? AND grant_id=?", (world_id, grant_id))
 
 
-def form_fields(body: bytes, ctype: str) -> dict[str, str]:
-    """A form-encoded or JSON body as one value per field."""
-    text = body.decode("utf-8", "replace")
-    if "json" in (ctype or ""):
-        try:
-            d = json.loads(text or "{}")
-        except ValueError:
-            return {}
-        return {str(k): str(v) for k, v in d.items() if isinstance(v, (str, int, float))} if isinstance(d, dict) else {}
-    return {k: v[0] for k, v in parse_qs(text, keep_blank_values=True).items() if v}
+def form_fields(body: bytes) -> dict[str, str]:
+    """A form-encoded body (the sign-in page's form, and the token endpoint's, RFC 6749 4.1.3) as one value per field."""
+    return {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True).items() if v}
 
 
 def basic_client(auth: str) -> str:
@@ -334,15 +334,15 @@ def page(title: str, body: str) -> bytes:
     return _PAGE.format(title=html.escape(title), body=body).encode("utf-8")
 
 
-def sign_in_page(eng: "Engine", params: dict[str, str], cl: dict[str, Any], why: str = "") -> bytes:
-    """The sign-in page: with a live invite in the address the app was given, one press; else a box for the link."""
+def sign_in_page(eng: "Engine", params: dict[str, str], cl: dict[str, Any], query: str, why: str = "") -> bytes:
+    """The sign-in page: with a live invite in the address the app was given, one press; else a box for the link.
+    The form posts back to the app's own request (its query string, whatever it holds), adding only the answer."""
     e = html.escape
     app = cl["name"] or "An app"
     home = urlsplit(params.get("redirect_uri") or "").hostname or "this app"
-    hidden = "".join(f'<input type="hidden" name="{e(k)}" value="{e(params.get(k) or "")}">'
-                     for k in ("client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method",
-                               "resource", "scope"))
-    code = invite_code(params.get("resource") or "") if _INVITE.search(params.get("resource") or "") else None
+    action = e("/oauth/authorize?" + query)
+    resource = params.get("resource") or ""
+    code = invite_code(resource) if LINK in resource else None
     g, gone = sign_in(eng, code) if code and not why else (None, "")
     warn = f'<p class="warn">{e(why or gone)}</p>' if (why or gone) else ""
     if g is not None:
@@ -350,13 +350,13 @@ def sign_in_page(eng: "Engine", params: dict[str, str], cl: dict[str, Any], why:
         body = (f"<h1>{e(world)}</h1><p>{e(app)} asks to play here as <strong>{e(who)}</strong>, with this "
                 f"invite.</p><p class=\"soft\">You go back to {e(home)} after. The invite is used up by this, and "
                 f"the host can end the seat at any time.</p>"
-                f'<form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="invite" '
+                f'<form method="post" action="{action}"><input type="hidden" name="invite" '
                 f'value="{e(code or "")}"><div class="row"><button class="go" name="answer" value="yes">Join</button>'
                 f'<button name="answer" value="no">Not now</button></div></form>')
         return page(world, body)
     body = (f"<h1>Sign in with your invite</h1><p>{e(app)} asks to join a world on this server. Paste the invite "
             f"link the host sent you.</p>{warn}"
-            f'<form method="post" action="/oauth/authorize">{hidden}'
+            f'<form method="post" action="{action}">'
             f'<input type="text" name="invite" placeholder="https://.../i/..." autocomplete="off" autofocus>'
             f'<div class="row"><button class="go" name="answer" value="yes">Join</button>'
             f'<button name="answer" value="no">Not now</button></div></form>'
