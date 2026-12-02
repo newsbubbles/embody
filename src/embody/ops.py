@@ -2396,7 +2396,7 @@ class Session:
             "relations": self._relations(me),
             "knows": self._knows(me),
             "known_places": [{"id": pid, "name": w.get(pid)["name"]} for pid in w.known_places(me) if w.get(pid)],
-            "affordances": [a for a in w.affordances(me)],
+            **_affordances(w.affordances(me)),
             "reclaim": w.reclaimable(me),
             # the newest `events` since the cursor: it moves to the head, so a long backlog shows its end, not its start
             "events": self._events_for(me, w.events(since=cursor, touching=me, limit=events, newest=True)),
@@ -4034,17 +4034,23 @@ class Session:
             return r
         handle = self._keep_page(r["result"], cfg)
         r["result"] = shown
-        r["more"] = {"handle": handle, "cuts": cuts[:PAGE_CUTS_SHOWN],
-                     **({"cuts_not_shown": len(cuts) - PAGE_CUTS_SHOWN} if len(cuts) > PAGE_CUTS_SHOWN else {}),
-                     "how": f"more('{handle}', path, offset) reads on from a cut without doing the verb again"}
+        r["more"] = _more_note(handle, cuts, "doing the verb again")
         return r
+
+    def held(self, reply: dict[str, Any]) -> dict[str, Any]:
+        """An answer held to REPLY_PAGE for an agent (the MCP door does this to every tool's): what is cut is kept for
+        this seat, and `more` says where. Its own keys all stay; only what they hold is cut."""
+        shown, cuts = page_window(reply, REPLY_PAGE, keep_top=True)
+        if not cuts:
+            return reply
+        return {**shown, "more": _more_note(self._keep_page(reply, REPLY_PAGE), cuts, "looking again")}
 
     def _keep_page(self, whole: Any, cfg: dict[str, int]) -> str:
         pages = self.engine.__dict__.setdefault("_pages", {})  # (world, principal) -> handle -> a whole answer
         now = time.monotonic()
         for key in [k for k, kept in pages.items() if all(now - p["at"] >= PAGE_TTL for p in kept.values())]:
             del pages[key]
-        key = (self.world.id, self.pid)
+        key = (self.world_id or "", self.pid)
         mine = {h: p for h, p in pages.get(key, {}).items() if now - p["at"] < PAGE_TTL}
         handle = "pg" + secrets.token_hex(4)
         mine[handle] = {"at": now, "whole": json.loads(json.dumps(whole, ensure_ascii=False, default=str)), "cfg": cfg}
@@ -4056,11 +4062,10 @@ class Session:
         more.cuts lists it ("books.3.text"; none: the answer from its top). offset: where to start; the answer's `next`
         is the next page's. A list or map shows `items` at a time, a string `chars`, each part cut again if it is
         big. Your last 8 answers are kept for 10 minutes."""
-        w = self.world
-        p = self.engine.__dict__.get("_pages", {}).get((w.id, self.pid), {}).get(handle)
+        p = self.engine.__dict__.get("_pages", {}).get((self.world_id or "", self.pid), {}).get(handle)
         if not p or time.monotonic() - p["at"] >= PAGE_TTL:
             raise Rejected(f"no answer is kept under {handle!r}: each seat keeps its last {PAGE_KEEP} for "
-                           f"{int(PAGE_TTL // 60)} minutes", hint="do the verb again: a cut answer comes with a new handle")
+                           f"{int(PAGE_TTL // 60)} minutes", hint="ask again: a cut answer comes with a new handle")
         offset = int(offset or 0)
         if offset < 0:
             raise Rejected(f"offset {offset} is before the start", hint="offset 0 is the first item")
@@ -6421,6 +6426,9 @@ def _trimmed(params: dict[str, Any] | None, n: int = 160) -> dict[str, Any]:
 # own, each held between its floor and ceiling. ctx.act in a script always gets the whole answer.
 PAGE_DEFAULT = {"items": 20, "chars": 2000, "budget": 2000}
 PAGE_LIMITS = {"items": (5, 200), "chars": (200, 20_000), "budget": (500, 8_000)}
+# Any answer as the MCP door hands it to an agent (a look in a crowded place): held to the most a verb's answer may
+# be, starting from wide cuts. A program reading /op gets it whole.
+REPLY_PAGE = {"items": PAGE_LIMITS["items"][1], "chars": 4000, "budget": PAGE_LIMITS["budget"][1]}
 PAGE_KEEP = 8  # whole answers kept per seat for more()
 PAGE_TTL = 600.0  # real seconds
 PAGE_CUTS_SHOWN = 20
@@ -6444,6 +6452,21 @@ def _word_name(s: str, most: int, dash: bool = False) -> bool:
     if not s or len(s) > most or s != s.lower() or not s[0].isalpha():
         return False
     return all(c.isalnum() or c == "_" or (dash and c == "-") for c in s)
+
+
+def _affordances(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """perceive's verbs: a row a (verb, target) pair, and each verb's doc once in `verb_docs`, not once a target (a
+    player's look in a place of 18 things, 2026-12-02: the docs said again were two thirds of it). A row keeps its
+    own doc only where it says something else than the verb's first (two things carrying one verb, each its own way)."""
+    docs: dict[str, str] = {}
+    out = []
+    for a in rows:
+        doc = a.get("doc") or ""
+        row = {k: v for k, v in a.items() if k != "doc"}
+        if doc and docs.setdefault(a["verb"], doc) != doc:
+            row["doc"] = doc
+        out.append(row)
+    return {"affordances": out, "verb_docs": docs}
 
 
 def _json_size(v: Any) -> int:
@@ -6470,8 +6493,10 @@ def _cut(v: Any, items: int, chars: int, path: str, cuts: list[dict[str, Any]], 
     return v
 
 
-def page_window(v: Any, cfg: dict[str, int], path: str = "", offset: int = 0) -> tuple[Any, list[dict[str, Any]]]:
-    """(what shows, the cuts). An answer within the budget shows whole, with no cuts."""
+def page_window(v: Any, cfg: dict[str, int], path: str = "", offset: int = 0,
+                keep_top: bool = False) -> tuple[Any, list[dict[str, Any]]]:
+    """(what shows, the cuts). An answer within the budget shows whole, with no cuts. keep_top: a map whose own keys
+    all stay (a look's cursor and world), only what they hold cut."""
     budget = cfg["budget"] * 4
     if _json_size(v) <= budget:
         return v, []
@@ -6479,10 +6504,20 @@ def page_window(v: Any, cfg: dict[str, int], path: str = "", offset: int = 0) ->
     (lo_items, _), (lo_chars, _) = PAGE_LIMITS["items"], PAGE_LIMITS["chars"]
     while True:
         cuts: list[dict[str, Any]] = []
-        out = _cut(v, items, chars, path, cuts, offset)
+        if keep_top and isinstance(v, dict):
+            out = {k: _cut(x, items, chars, k, cuts) for k, x in v.items()}
+        else:
+            out = _cut(v, items, chars, path, cuts, offset)
         if _json_size(out) <= budget or (items <= lo_items and chars <= lo_chars):
             return out, cuts
         items, chars = min(items, max(lo_items, items // 2)), min(chars, max(lo_chars, chars // 2))
+
+
+def _more_note(handle: str, cuts: list[dict[str, Any]], again: str) -> dict[str, Any]:
+    """Where an answer was cut, and the call that reads on."""
+    return {"handle": handle, "cuts": cuts[:PAGE_CUTS_SHOWN],
+            **({"cuts_not_shown": len(cuts) - PAGE_CUTS_SHOWN} if len(cuts) > PAGE_CUTS_SHOWN else {}),
+            "how": f"more('{handle}', path, offset) reads on from a cut without {again}"}
 
 
 def _page_steps(path: Any) -> list[str]:

@@ -58,8 +58,10 @@ def test_a_granted_verb_shows_by_its_own_name_and_runs_its_kinds_script():
     r = gm.grant_verb("Ana", "soothe", {"amount": 3})
     assert r["entry"] == {**CATALOGUE["soothe"], "amount": 3} and r["holds"] == ["soothe"]
     gm.grant_verb("Ana", "glow")
-    aff = {(a["verb"], a["target_name"]): a for a in ana.perceive()["affordances"]}
-    assert aff[("soothe", "Bo")]["doc"] == CATALOGUE["soothe"]["words"] and ("soothe", "Ana") in aff
+    look = ana.perceive()
+    aff = {(a["verb"], a["target_name"]): a for a in look["affordances"]}
+    assert look["verb_docs"]["soothe"] == CATALOGUE["soothe"]["words"]
+    assert ("soothe", "Bo") in aff and ("soothe", "Ana") in aff
     assert ("glow", None) in aff and "boon" not in {v for v, _ in aff}
     assert gm.inspect("Ana")["actions"]["soothe"]["named"] == "boons"
     assert ana.act("soothe", "Bo")["result"] == {"healed": 3, "verb": "soothe"} and hp(gm, "Bo") == 5

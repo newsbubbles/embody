@@ -88,7 +88,7 @@ def test_more_refuses_what_it_does_not_keep_with_the_way_forward():
     h = s.act("browse", params={"n": 300})["more"]["handle"]
     with pytest.raises(Rejected, match="no answer is kept") as r:
         s.more("pg00000000", "books")
-    assert "do the verb again" in r.value.hint
+    assert "ask again" in r.value.hint
     with pytest.raises(Rejected, match="nothing at books.999"):
         s.more(h, "books.999")
     with pytest.raises(Rejected, match="past the end"):

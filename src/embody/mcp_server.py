@@ -22,7 +22,7 @@ import threading
 import time
 import typing
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs
 
 from . import oauth
@@ -66,15 +66,19 @@ def op_args(op: str, kw: dict[str, Any]) -> dict[str, Any]:
     return kw
 
 
-def _wrap(fn, lock: threading.RLock | None = None):
-    """Rejected becomes the {ok: false, reason, hint, alternatives} dict; one call at a time on the store."""
+def _wrap(fn, lock: threading.RLock | None = None, hold: Callable[[Any, dict[str, Any]], Any] | None = None):
+    """Rejected becomes the {ok: false, reason, hint, alternatives} dict; one call at a time on the store; and every
+    answer goes through `hold` (the server's reply budget) on its way out."""
     @functools.wraps(fn)
     def inner(*a: Any, **kw: Any) -> Any:
+        def run() -> Any:
+            out = fn(*a, **kw)
+            return hold(out, kw) if hold else out
         try:
             if lock is None:
-                return fn(*a, **kw)
+                return run()
             with lock:
-                return fn(*a, **kw)
+                return run()
         except Rejected as r:
             return r.to_dict()
     # the signature keeps its annotations as written (strings): the tools' output schemas are a contract with every
@@ -227,7 +231,19 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
     s: Any = _Main()
     srv = MCPServer("embody", instructions=HOSTED if http_only else INSTRUCTIONS)
     tool = srv.tool
-    _wrap = functools.partial(globals()["_wrap"], lock=hub.engine.lock)  # every tool below runs under the engine lock
+    def hold(out: Any, kw: dict[str, Any]) -> Any:
+        """No tool floods an agent's context (a player's look in a crowded place, 2026-12-02: 115,000 characters): an
+        answer past the budget comes back cut, kept for its seat, with `more` saying where. A list is paged by its
+        own limit; a refusal is short."""
+        if not isinstance(out, dict) or out.get("ok") is False:
+            return out
+        try:
+            return S(kw.get("principal")).held(out)
+        except Rejected:
+            return out  # no seat to keep the whole for: it goes out as it is
+
+    # every tool below runs under the engine lock, and its answer is held to the budget
+    _wrap = functools.partial(globals()["_wrap"], lock=hub.engine.lock, hold=hold)
     srv.hub = hub  # type: ignore[attr-defined]
 
     @tool()
@@ -512,7 +528,7 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
         with the size of each thing laid out (radius, size or footprint, and heading).
         far=true adds `in_sight`: up to 8 things seen far off (a city, a tower, a ridge), each with bearing, distance in
         words, band (far or mid) and the line it shows from there, plus `heard` and `smelled` when a sound or a smell
-        reaches you from afar."""
+        reaches you from afar. Each verb's doc is in `verb_docs`, once."""
         return S(principal).perceive(cursor=cursor, from_entity=from_entity, events=events, layout=layout, far=far)
 
     @tool()
@@ -602,10 +618,10 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
     @tool()
     @_wrap
     def more(handle: str, path: str | None = None, offset: int = 0, principal: str | None = None) -> dict[str, Any]:
-        """Read on in a verb's answer that came back cut: an act whose answer is long brings `more` with a handle and
-        the cuts ({path, shown, total}). path names a cut ("books.3.text"; none: the answer from its top), offset
-        where to start; `next` is the next page's offset. The verb is not done again. Your last 8 answers are kept
-        for 10 minutes."""
+        """Read on in an answer that came back cut: any answer past the budget (a look in a crowded place, a verb's long
+        answer) brings `more` with a handle and the cuts ({path, shown, total}). path names a cut ("books.3.text";
+        none: the answer from its top), offset where to start; `next` is the next page's offset. Nothing is done
+        again. Your last 8 answers are kept for 10 minutes."""
         return S(principal).more(handle, path=path, offset=offset)
 
     @tool()
