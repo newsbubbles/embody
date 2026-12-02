@@ -551,8 +551,8 @@ def test_a_player_reads_no_plan_off_the_root_and_the_paste_asks_for_prose():
                          "briefing": "Two rooms and a locked door.",
                          "telling": "tell it as a story, in prose: no bullets, no stat sheets, no tool names"})
     inv = gm.invite("player", label="kit")
-    assert "as a story, in prose" not in inv["page"] and "Say nothing of the setup" in inv["page"]
-    assert "Say nothing of the setup" not in gm.invite("observer", label="eye")["page"]
+    assert "as a story, in prose" not in inv["page"] and "yours to read, not to recite" in inv["page"]
+    assert "yours to read, not to recite" not in gm.invite("observer", label="eye")["page"]
     p = eng.session_for_token(inv["token"])
     b = p.join(template="newcomer", name="Kit")
     assert any("no bullets" in line for line in b["briefing"]["how"])  # the world's own telling (engine audit, 11-28)
@@ -591,7 +591,7 @@ def test_an_invite_is_a_link_whose_page_hands_the_agent_its_token_once():
     assert inv["link"] == f"http://127.0.0.1:{port}/i/" + inv["link"].rsplit("/", 1)[1]
     assert inv["link"] in inv["paste"] and inv["token"] not in inv["paste"] and "Get out" not in inv["paste"]
     assert inv["token"] in inv["page"] and "Prisoner" in inv["page"] and "Get out before dawn" in inv["page"]
-    assert "Say nothing of the setup" in inv["page"] and "ask what they do" in inv["page"]
+    assert "yours to read, not to recite" in inv["page"] and "ask what they do" in inv["page"]
     assert inv["link_expires"] <= eng.wall() + 24 * 3600 + 1
     g = [x for x in gm.grants() if x["id"] == inv["id"]][0]
     assert g["link_unread"] and "page" not in g and "code_hash" not in g  # the owner's list never shows the token

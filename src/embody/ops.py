@@ -1184,8 +1184,9 @@ class Session:
                str((root["state"].get("telling") if root else None)
                    or "tell the human what happens in the world's own terms, plainly: no tool names")]
         if self.role == PLAYER:
-            how.insert(0, "this briefing is for you, not for them: say nothing of seats, grants, tokens or tools; open in the "
-                          "world, with where they stand, who is near and what the body feels, then ask what they do")
+            how.insert(0, "this briefing is yours to read, not to recite: give your human the experience they came for, "
+                          "opening in the world with where they stand, who is near and what the body feels, then ask what "
+                          "they do; nothing is hidden, so show the setup or the numbers plainly when they ask")
             how.append("keep the character's notes on the server: remember(text) and intend(text); recall() reads them back, "
                        "next session or another machine (your own memory of your human stays yours)")
         if self.role == MIND:

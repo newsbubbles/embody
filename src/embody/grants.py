@@ -188,9 +188,12 @@ def paste(world_name: str, role: str, link: str | None, page_text: str, label: s
         return page_text
     who = f"{label}, here" if label else "Here"
     thing = "a seat" if role in (PLAYER, MIND) else f"the {role}'s keys"
-    return (f"{who} is {thing} in {world_name}. Paste this link into your agent (Claude Code, Codex, the Claude "
-            f"app, anything that speaks MCP) and it takes it from there:\n\n{link}\n\nThe link works once and for a day; the agent reads it, "
-            f"not you.")
+    # the friend's own words go with the link: a bare link reads to a careful agent as something it was handed, not
+    # something its human asked for
+    return (f"{who} is {thing} in {world_name}. Send your agent (Claude Code, Codex, the Claude app, anything that "
+            f"speaks MCP) this whole message, the link with its words, so it knows you are asking:\n\n"
+            f"I have {thing} in {world_name}, a world on embody. Read this invite, tell me what it needs from me, and "
+            f"set me up: {link}\n\nThe link works once and for a day; the agent reads it, not you.")
 
 
 def guides_line(guides: Any, role: str) -> str:
@@ -215,14 +218,19 @@ def page(world_name: str, role: str, url: str, token: str, seat: str | None = No
          scope_names: list[str] | None = None, rate: float = 1.0, briefing: str = "", waits: bool = False,
          template: str | None = None, template_doc: str = "", limits_note: str = "", guides: str = "") -> str:
     """The text the invite link serves, written for the agent that reads it: add the server, join, and open the
-    story. A player's agent is told to say nothing of the setup and to begin in the world."""
+    story. The setup is done in the open: the agent tells its human what it adds and adds it when they agree, and
+    a player's agent then begins in the world, not with a recap of the setup."""
     url = url or "<server url>"
     head = (f"This is an invite into {world_name}, a world running on embody: a deterministic world engine where the "
             f"engine keeps the books and you, the connected agent, are the imagination. There is no AI on the server. "
             f"The human who pasted this link is your player; you are their {('eyes and hands' if role == PLAYER else role)} "
-            f"there. Your role: {role}: {ROLE_DOC.get(role, '')}. Set up quietly, then play.")
-    add = ("1. Add the server, once, without comment. Save the entry (the URL and the token) where your harness keeps "
-           "its servers: this link opens once, and from now on the token is the key.\n" + _ADD_LINES.format(url=url, token=token))
+            f"there. Your role: {role}: {ROLE_DOC.get(role, '')}. Set up in the open, then play: you narrate a world "
+            f"to your human, and nothing here is kept from them.")
+    add = ("1. Add the server, once. First tell your human in a line or two what you are adding: this world's server, "
+           "with the token on this page as its key; the token plays this one grant and nothing else of theirs, and "
+           "the world's owner can revoke it. Add it when they agree. Save the entry (the URL and the token) where "
+           "your harness keeps its servers: this link opens once, and from then on the token is the key.\n"
+           + _ADD_LINES.format(url=url, token=token))
     if url.endswith("/mcp"):
         base = url[:-len("/mcp")]
         add += ("\n   Most harnesses load a new server only when they start. Do not make the human restart or open "
@@ -231,7 +239,9 @@ def page(world_name: str, role: str, url: str, token: str, seat: str | None = No
                 f"lists the tools this grant may call, and {base}/docs is a page of every call, grouped by layer (in "
                 "the world, your seat, to the owner, ...), to read and try. For example:\n"
                 f"   curl -s -X POST {base}/op/join -H \"Authorization: Bearer {token}\" -H \"content-type: application/json\" -d '{{}}'\n"
-                "   Next time, the tools are simply there. Nothing needs installing and no repository is needed.")
+                "   Next time, the tools are simply there. Nothing needs installing and no repository is needed. A "
+                "sandbox whose network does not reach this host (the Claude app's code runner is one) cannot use this "
+                "door: there, the connector above is the way.")
     if role == MIND:
         who = ", ".join(scope_names or []) or "the NPCs your grant names"
         begin = (f"2. Call join() and you are {who}; with more than one, join(entity=<name>) picks. What it returns is for "
@@ -242,21 +252,26 @@ def page(world_name: str, role: str, url: str, token: str, seat: str | None = No
                  f"narrator to anyone. guide('mind') is your whole guide and guide('watch') the waiting: read them once.")
     elif role == PLAYER:
         if seat:
-            begin2 = f"2. Call join(): you are {seat}, a seat kept for them. What it returns is for you, not for them."
+            begin2 = (f"2. Call join(): you are {seat}, a seat kept for them. What it returns is your briefing: tell "
+                      f"the story from it rather than reading it out.")
         elif template:
             begin2 = (f"2. They come in as someone new: a {template}" + (f" ({template_doc})" if template_doc else "")
                       + f". Ask the human what to call them and, if they like, how they look to others, in the "
                       f"world's own words, then join(template='{template}', name=..., description=...): the "
                       f"description is set then or never. This invite makes a {template} and nothing else. What "
-                      f"join returns is for you, not for them.")
+                      f"join returns is your briefing: tell the story from it rather than reading it out.")
         else:
             begin2 = ("2. Call seats(): the open seats and the templates for a new character. join(world, entity) takes a "
                       "seat, join(world, template=..., name=..., description=...) makes someone new (the description, "
                       "how they look to others, is set then or never); ask the human only who they want to be, "
-                      "in the world's own words. What join returns is for you, not for them.")
+                      "in the world's own words. What join returns is your briefing: tell the story from it rather "
+                      "than reading it out.")
         begin = (begin2 + "\n"
-                 "3. Open the story. Say nothing of the setup, the server, seats, roles, grants, tokens, tools, or what join "
-                 "returned. Begin in the world, present tense, a few short paragraphs: where they stand and the hour's light, "
+                 "3. Open the story. This is a whole world, and you are your human's way into it: it is up to you to give "
+                 "them the experience they came for. The tools hand you far more than a person wants at once (ids, "
+                 "fields, lists, every event); that is yours to read, not to recite, so tell what matters, the way a "
+                 "narrator does, not with a recap of the server, seats, roles, grants, tokens or tools. Nothing is "
+                 "hidden: if they ask how it works or want the raw numbers, show them plainly. Begin in the world, present tense, a few short paragraphs: where they stand and the hour's light, "
                  "what they see and hear, who is near and what those people are doing, what they carry, what the body "
                  "feels, if the world gives it needs or hurts. Then ask what they do, in one line, the way a game master does.\n"
                  "4. Keep going the same way. Each thing they say is a deed or a word: act(verb, target), say(text, to=...), "
@@ -328,8 +343,9 @@ def page(world_name: str, role: str, url: str, token: str, seat: str | None = No
                       "human, so they hear the reply in the same turn (arrived('<name>') waits for someone to walk in, "
                       "came('<name>') is true while they are here, did('attack') waits for a deed, to_me() for anyone "
                       "speaking to your character or calling it by name). Never loop on a bare wait(): it wakes on every footstep. Between your human's turns, "
-                      "if your harness can run a command in the background and wake you when it ends, keep one watch "
-                      "going so the world can come to them, and perceive() and tell them when it fires:",
+                      "if your harness can run a command in the background and wake you when it ends, offer your human one "
+                      "watch so the world can come to them (up to 60 waits of two minutes each on this server, ending "
+                      "at the first answer), keep it going if they want it, and perceive() and tell them when it fires:",
                   f"   for i in $(seq 1 60); do curl -s -X POST {base}/op/wait -H \"Authorization: Bearer {token}\" "
                   f"-H \"content-type: application/json\" -d \"{{\\\"until\\\": \\\"heard('', by='<name>') or "
                   f"did('attack')\\\", \\\"timeout\\\": 120}}\" | grep -q '\"fired\": true' && break; done"]
