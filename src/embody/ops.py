@@ -249,6 +249,10 @@ class Engine:
             return None
         if g.get("code_hash") or g.get("page"):
             self.spend_link(g, used=True)
+        return self.session_for_grant(g)
+
+    def session_for_grant(self, g: dict[str, Any]) -> "Session":
+        """A grant's session: its principal, its world, its role and its scope."""
         return self.session(g["principal_id"], world_id=g["world_id"], name=g.get("label") or g["principal_id"],
                             role=g["role"], scope=list(g.get("scope") or []), grant=g)
 

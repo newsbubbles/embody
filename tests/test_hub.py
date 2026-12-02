@@ -248,6 +248,6 @@ def test_signing_in_goes_to_the_world_the_invite_names_on_any_domain(tmp_path):
     assert hub.route("/oauth/authorize", form, b"", b"invite=nonsense") == "two-rooms"  # nothing names it: by host
     _, reg = oauth.register({"redirect_uris": ["http://127.0.0.1/cb"]})
     g, _ = oauth.sign_in(eng, code)
-    grant = oauth.approve(eng, g, reg["client_id"], "http://127.0.0.1/cb", "x" * 43, "")
+    grant = oauth.approve(eng, "ferry-at-dusk", g, reg["client_id"], "http://127.0.0.1/cb", "x" * 43, "")
     assert hub.route("/oauth/token", form, b"", urlencode({"code": grant}).encode()) == "ferry-at-dusk"
     eng.store.close()

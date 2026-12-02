@@ -909,11 +909,6 @@
     "why": "event kinds the public site leaves out, form fields, HTTP methods",
     "sample": "contact, name"
   },
-  "src/embody/store.py:29dc3283d3": {
-    "kind": "contract",
-    "why": "SQL column types and names, store tables",
-    "sample": "grants, principal"
-  },
   "src/embody/store.py:f8806025cd": {
     "kind": "contract",
     "why": "SQL column types and names, store tables",
@@ -1379,14 +1374,24 @@
     "why": "the payload keys a line too far off for its words still carries, both written by the core's own say and gesture",
     "sample": "delivery, speaker"
   },
-  "src/embody/store.py:3fa587372e": {
-    "kind": "contract",
-    "why": "SQL column types and names, store tables",
-    "sample": "edge, entity, event, grants, hyperedge, link_nonce, links, oauth, principal, rules_change, scheduled, schema, script, se"
-  },
   "src/embody/oauth.py:d0e275da5c": {
     "kind": "contract",
     "why": "OAuth's two grant types (RFC 6749 4.1.3, 6), the token endpoint's dispatch table; metadata and registration list its keys",
     "sample": "authorization_code, refresh_token"
+  },
+  "src/embody/store.py:f88ba65701": {
+    "kind": "contract",
+    "why": "SQL column types and names, store tables",
+    "sample": "grants, oauth, principal"
+  },
+  "src/embody/store.py:ad75810b91": {
+    "kind": "contract",
+    "why": "SQL column types and names, store tables",
+    "sample": "connection, edge, entity, event, grants, hyperedge, link_nonce, links, oauth, principal, rules_change, scheduled, schema"
+  },
+  "src/embody/store.py:0d0e448391": {
+    "kind": "contract",
+    "why": "SQL column types and names, store tables",
+    "sample": "TEXT, conn"
   }
 }

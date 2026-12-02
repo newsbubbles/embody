@@ -145,6 +145,14 @@ CREATE TABLE IF NOT EXISTS oauth (
 );
 CREATE INDEX IF NOT EXISTS oauth_hash ON oauth (hash, kind);
 CREATE INDEX IF NOT EXISTS oauth_grant ON oauth (world_id, grant_id);
+CREATE TABLE IF NOT EXISTS connection (
+    world_id TEXT NOT NULL, id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    seats TEXT NOT NULL DEFAULT '[]',
+    seat TEXT,
+    created REAL NOT NULL,
+    PRIMARY KEY (world_id, id)
+);
 CREATE TABLE IF NOT EXISTS rules_change (
     world_id TEXT NOT NULL, id TEXT NOT NULL,
     version INTEGER NOT NULL,
@@ -194,7 +202,8 @@ _ADDED_COLS = {"principal": (("role", "TEXT"), ("grant_id", "TEXT"), ("last_seen
                "grants": (("brief", "TEXT"), ("code_hash", "TEXT"), ("code_expires", "REAL"), ("page", "TEXT"),
                           ("limits", "TEXT"), ("parent_id", "TEXT"), ("slots", "INTEGER"),
                           ("made", "TEXT"), ("vouched", "INTEGER"), ("spent_hash", "TEXT"), ("held", "TEXT"),
-                          ("parts", "TEXT"), ("traveller", "TEXT"))}
+                          ("parts", "TEXT"), ("traveller", "TEXT")),
+               "oauth": (("conn", "TEXT"),)}
 
 JSON_COLS = {
     "world": {"counters", "meta"},
@@ -208,6 +217,7 @@ JSON_COLS = {
     "principal": {"capabilities"},
     "grants": {"scope", "limits", "held", "parts"},
     "oauth": set(),
+    "connection": {"seats"},
     "rules_change": {"recheck", "guide", "retired"},
     "seat_offer": set(),
     "links": {"accept"},

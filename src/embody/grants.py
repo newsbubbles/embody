@@ -147,15 +147,16 @@ _ADD_LINES = """Add the server (pick your harness; the URL and token are the sam
   Anything else that speaks MCP: streamable HTTP at {url} with the header  Authorization: Bearer {token}
 {apps}"""
 
-# Apps that add servers as connectors and sign in to them (the Claude app, ChatGPT, ...): the invite link is the address.
-_SIGN_IN_LINES = """  The Claude app (claude.ai, the desktop chat, the phone), ChatGPT and other apps that sign in to a connector: you
-  cannot add a server yourself there, so this is the one step your human does, and you tell them how, once. They add
-  a custom connector (the Claude app: Settings, Connectors, Add custom connector; ChatGPT: a custom app or connector
-  in its settings, which may need developer mode) named embody, with this invite link itself as its URL:  {signin}
-  No header and no token to copy. The app opens a sign-in page that names the seat; they press Join and it is done
-  (that uses the link up, so do not also use the token yourself). Then they turn it on for this chat (the tools menu),
-  or open a new chat if its tools do not show. Until it is on, a chat cannot play: the plain HTTPS door below needs
-  the token as a header, which a chat's web reader cannot send."""
+# Apps that add servers as connectors and sign in to them (the Claude app first): the world's door is the address,
+# added once; every invite after that is a paste in a chat.
+_SIGN_IN_LINES = """  The Claude app (claude.ai, the desktop chat, the phone) and other apps that add a server as a connector: you cannot
+  add a server yourself there, so your human does it once for this world, and you tell them how. They add a custom
+  connector (the Claude app: Settings, Connectors, Add custom connector) named after this world, with the URL  {door}
+  No header and no token. The app opens the world's page, which asks for nothing: they press Connect. Then they turn
+  the connector on in a chat (the tools menu) and paste this invite there; the agent in that chat passes it to
+  accept_invite and plays. Every later invite to this world is only a paste. Do not also use the token yourself: the
+  invite is used up by whichever takes it first. Until the connector is on, a chat cannot play: the plain HTTPS door
+  below needs the token as a header, which a chat's web reader cannot send."""
 _HEADER_APP_LINES = """  The Claude app (claude.ai, the Claude desktop chat, the phone): you cannot add a server or send this header yourself,
   so this is the one step your human does, and you tell them how, once: Settings, Connectors, Add custom connector;
   name it embody, URL {url}, and under Request headers the name Authorization with the value  Bearer {token}
@@ -243,7 +244,7 @@ def page(world_name: str, role: str, url: str, token: str, seat: str | None = No
            "the world's owner can revoke it. Add it when they agree. Save the entry (the URL and the token) where "
            "your harness keeps its servers: this link opens once, and from then on the token is the key.\n"
            + _ADD_LINES.format(url=url, token=token, apps=(
-               _SIGN_IN_LINES.format(signin=f"{url.removesuffix('/mcp')}/i/{CODE_MARK}") if url.startswith(HOST_MARK)
+               _SIGN_IN_LINES.format(door=url) if url.startswith(HOST_MARK)
                else _HEADER_APP_LINES.format(url=url, token=token))))
     if url.endswith("/mcp"):
         base = url[:-len("/mcp")]

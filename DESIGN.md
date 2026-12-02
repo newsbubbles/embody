@@ -217,6 +217,17 @@ Time, concretely. The Glass Reach runs at four times real time (Nate, 2026-11-09
 
 Any harness. The instructions that tell an agent how to be a narrator, author or mind are harness-neutral and live in `AGENTS.md`; `CLAUDE.md` points there and keeps only what is Claude Code's own (the skill, `.mcp.json`). An invite paste tells a Codex, Claude Code or other MCP-capable agent the one line that adds the server.
 
+Getting in. Settled with Nate on 2026-12-02. Each world is its own place, with its own address and its own site. The Glass Reach is theglassreach.quest: one world on a shared server, with its domain routed to it. How a person gets in depends only on what their agent can do:
+
+- An agent with a shell (Claude Code, Codex, a harness like body-harness): the person pastes the invite in chat. The agent reads the page, adds the server with the token and plays. This stays exactly as it is.
+- A chat app that needs a connector (the Claude app first, other apps later): the person adds the world once, as a connector at the world's own address (`<world's domain>/mcp`). After that, every invite is a paste in a chat with the connector on. The agent reads the invite through the connector and does what the seat's brief says: a setup if the seat has one, otherwise straight into play. There is no token to copy, no second sign-in and no trip to settings for each seat. There is one connector per world, not one for all of embody. Adding the connector asks for nothing: its sign-in page has one button, Connect. The world then keeps that app's connection and the seats it takes up, so the first invite is a paste in chat like every other. This is a connection, not a person's account.
+
+A world that wants chat apps needs its own domain. Its owner buys it and points it at the server; the hub maps the domain to the world and spends nothing on it. A connector arrives with no token and no invite, so the address it calls is the only thing that names the world. A world with no domain of its own still works for every agent that pastes the invite link, since the link names the world.
+
+Invites are not meant to stay hand-sent. A world's site already takes seat requests (`/seat-request`, read with `requests()`). The path from a request, a listing or the owner's own policy to a seat should run without the owner minting and sending each invite. How a world lets people in is its owner's choice: hand-sent invites, open seats, its own users, or tokens for a developer's app. Accounts are optional, per world, and come later on top of grants. Nobody needs one to play.
+
+Facts checked on 2026-12-02 that shape this: Claude's Free plan allows one custom connector. Claude sends nothing that tells one chat from another, so a connection plays one seat at a time; two seats at once means a coding agent or a harness. Claude's recommended way for a connector to register is a client ID metadata document, with dynamic registration as the fallback. ChatGPT's custom connectors may be read-only on Plus and Pro; OpenAI's pages disagree, so this is unconfirmed. Open: whether the server (the door, sign-in, sites, the hub) belongs in its own repository, apart from the engine.
+
 The hosted product (sign-in, rosters, world listings, invite pages, a client with no agent) sits on top of the engine's grants and knows nothing about worlds beyond their ids.
 
 ## 15. The slice
