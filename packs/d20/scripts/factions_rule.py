@@ -33,7 +33,10 @@ def on(ctx, event):
             return
         shift_standing(ctx, by, f, 2, "terms with " + t.name, quiet)
     elif k == "given":
-        # a gift is something they keep: a trade (the thing is gone by now) or a return (they gave it first) is not one
+        # a gift is something they keep: a trade (the thing is gone by now), a return (they gave it first) or a price
+        # paid (give with pays_for) is not one
+        if event.payload.get("pays_for"):
+            return
         item = ctx.get(event.payload.get("item"))
         if item is None or item.parent is None or item.parent.id != t.id or item.state.given_before_by == t.id:
             return

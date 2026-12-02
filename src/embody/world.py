@@ -2676,7 +2676,7 @@ class World:
                 raise Rejected(f"{verb} needs a target", hint=hint, layer="call", code="missing_target")
             if tt not in (None, "any") and target_id and not self.is_a(self.need(target_id)["type"], tt):
                 raise Rejected(f"you can only {verb} a {tt}, and {target_id} is a {self.need(target_id)['type']}",
-                               hint=self._kind_hint(actor_id, verb, tt, target_id),
+                               hint=self._misaimed(acts[verb], target_id) or self._kind_hint(actor_id, verb, tt, target_id),
                                layer="target", code="wrong_target_type")
             return acts[verb], actor_id
         prog = own_verbs(actor).get(verb) if target_id and target_id != actor_id else None
@@ -2687,7 +2687,7 @@ class World:
             tt = prog["targets"]
             if tt != "any" and not self.is_a(self.need(target_id)["type"], tt):
                 raise Rejected(f"you can only {verb} a {tt}, and {target_id} is a {self.need(target_id)['type']}",
-                               layer="target", code="wrong_target_type")
+                               hint=self._misaimed(prog, target_id), layer="target", code="wrong_target_type")
             return _programmed(prog), actor_id
         known = sorted(set(self.own_actions(actor)) |
                        (set(self.schema_actions(self.need(target_id)["type"])) if target_id else set()))
@@ -2727,6 +2727,15 @@ class World:
         if target["parent_id"] == actor["parent_id"] is None:
             return True, ""
         return False, f"{target_id} ({target['name'] or target['type']}) is not within reach of {actor_id}"
+
+    def _misaimed(self, adef: dict[str, Any], target_id: str) -> str | None:
+        """The action's own word for being aimed at the wrong kind of thing: `misaimed` {type: hint}, the first type
+        the target is (by is_a) in the order written. None when it has none."""
+        m = adef.get("misaimed")
+        if not isinstance(m, dict):
+            return None
+        ty = self.need(target_id)["type"]
+        return next((str(h) for k, h in m.items() if h and self.is_a(ty, str(k))), None)
 
     def _kind_hint(self, actor_id: str, verb: str, tt: str, target_id: str) -> str:
         """For a verb aimed at the wrong kind of thing: the `tt` it stands in, when the actor may know it (the place it
@@ -3838,7 +3847,7 @@ class World:
                   caused_by: int | None = None) -> str:
         """The seat holding `from_id` moves to `to_id` (ctx.move_seat): one principal row changes body, its grant and
         any claimed seat offer follow it, its feed starts fresh at the move, and `released` then `embodied` tell the
-        log. Returns the principal."""
+        log. A hold_seat on the grant moves with it too. Returns the principal."""
         if from_id == to_id:
             raise Rejected("a seat moves to another body")
         src, dst = self.need(from_id), self.need(to_id)
@@ -3862,8 +3871,11 @@ class World:
         g = self.store.get("grants", self.id, p["grant_id"]) if p.get("grant_id") else None
         if g is not None:
             swap = lambda x: to_id if x == from_id else x
+            held = g.get("held") or None  # the owner's hold on this seat goes with it, or rejoins land in the old body
+            if isinstance(held, dict) and held.get("body") == from_id:
+                held = {**held, "body": to_id}
             self.store.set("grants", self.id, g["id"], entity_id=swap(g.get("entity_id")), made=swap(g.get("made")),
-                           scope=[swap(x) for x in (g.get("scope") or [])])
+                           scope=[swap(x) for x in (g.get("scope") or [])], held=held)
             for o in self.store.query("seat_offer", "world_id=? AND grant_id=? AND status='claimed'", (self.id, g["id"])):
                 self.store.set("seat_offer", self.id, o["id"], entity_id=swap(o["entity_id"]))
         self.emit("released", actor=from_id, target=from_id, reach=1, caused_by=caused_by,

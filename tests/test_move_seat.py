@@ -75,3 +75,16 @@ def test_a_script_under_a_grants_limits_cannot_move_seats():
     with pytest.raises(Rejected) as r:
         ctx.move_seat(i["Chassis"])
     assert "limits" in r.value.reason
+
+
+def test_a_hold_on_the_grant_moves_with_the_seat():
+    eng, w, i, gm, aaron, g = rig_world()
+    gm.hold_seat(g["id"], body="Prisoner", why="Stay where you lie.")
+    aaron.act("transfer", "Rig", params={"into": "Chassis"})
+    gm.patch("Prisoner", {"seatable": False})  # the rule sets the old body aside
+    assert w.store.get("grants", w.id, g["id"])["held"]["body"] == i["Chassis"]
+    aaron.leave()
+    again = eng.session_for_token(g["token"])  # a rejoin lands in the body the seat moved to, not the old one
+    assert again.join()["you"]["id"] == i["Chassis"]
+    with pytest.raises(Rejected, match="held"):
+        eng.session_for_token(g["token"]).join(entity="Prisoner")

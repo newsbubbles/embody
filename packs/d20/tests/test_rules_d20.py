@@ -340,6 +340,14 @@ def test_search_the_downed_and_harvest_the_vein():
     assert state(gm, "Ore vein")["ember"] == 2
 
 
+def test_search_aimed_at_a_place_points_to_check():
+    eng, gm, you = outpost()
+    you.act("go", "The Yard")
+    with pytest.raises(Rejected) as r:
+        you.act("search", "The Yard")
+    assert r.value.code == "wrong_target_type" and "check(params=" in r.value.hint
+
+
 def bulk_of(gm, name):
     # as the engine counts it: `bulk` when set (0 weighs nothing: a slate, a leaf), else 2 with a capacity, else 1
     return sum(int(c["state"]["bulk"] if c["state"].get("bulk") is not None else (2 if c["state"].get("capacity") else 1))
@@ -621,6 +629,18 @@ def test_a_trade_and_a_return_are_not_gifts():
     r = gm.act_as("Trader", "give", "Warden", {"item": "Belt ward"})
     assert not any(e["kind"] == "standing" and e["target"] == trader for e in r["events"])
     assert gm.inspect("Belt ward")["parent"] == me
+
+
+def test_a_price_paid_is_not_a_gift():
+    eng, gm, you = outpost()
+    for place in ["The Yard", "The Road", "The Market"]:
+        you.act("go", place)
+    me = gm.inspect("Warden")["id"]
+    r = you.act("give", "Trader", {"item": "Belt ward", "pays_for": "a meal"})
+    given = [e for e in r["events"] if e["kind"] == "given"][0]["payload"]
+    assert given["pays_for"] == "a meal"
+    assert not any(e["kind"] == "standing" and e["target"] == me for e in r["events"])
+    assert gm.inspect("Belt ward")["parent"] == gm.inspect("Trader")["id"]  # she keeps it: paid, not given
 
 
 def test_show_follow_stay_and_watch():

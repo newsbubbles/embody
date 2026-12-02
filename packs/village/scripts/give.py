@@ -11,7 +11,8 @@ def how_many(ctx, it):
 
 def check(ctx):
     if not ctx.params or "item" not in ctx.params:
-        return "say what to give: params {\"item\": <id or name of something you hold>, \"count\": how many of a stack}"
+        return ("say what to give: params {\"item\": <id or name of something you hold>, \"count\": how many of a stack, "
+                "\"pays_for\": what it pays for, when it is a price paid and not a gift}")
     it = find_item(ctx)
     if it is None:
         return "you hold no such thing"
@@ -27,10 +28,18 @@ def check(ctx):
         return "their hands are full: they cannot take it until they put something down"
     return True
 
+def pays_for(ctx):
+    # what this give pays for (a meal, a night's bed), when it is a price paid: listeners count it as a payment, not a gift
+    return " ".join(str(ctx.params.get("pays_for") or "").split())[:120]
+
 def apply(ctx):
     it = find_item(ctx)
     n = how_many(ctx, it)
     piece = ctx.split(it, n)
     ctx.patch(piece, {"given_by": ctx.actor.id, "given_before_by": piece.state.given_by})
     got = ctx.transfer(piece, ctx.target)
-    ctx.emit("given", target=ctx.target, reach=1, item=got.id, count=n, by=ctx.actor.id)
+    paid = pays_for(ctx)
+    if paid:
+        ctx.emit("given", target=ctx.target, reach=1, item=got.id, count=n, by=ctx.actor.id, pays_for=paid)
+    else:
+        ctx.emit("given", target=ctx.target, reach=1, item=got.id, count=n, by=ctx.actor.id)
