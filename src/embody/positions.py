@@ -186,10 +186,14 @@ def roam_at(w: "World", e: dict[str, Any], lay: Any) -> list[float] | None:
     return p
 
 
+WALK_END = "step_walked"  # the timer that ends a step(walk=True) (World._walk_end)
+
+
 def on_way(w: "World", e: dict[str, Any], me: bool = False) -> dict[str, Any] | None:
     """A body walking a way (layout `along` with a `to`), as perceive shows it: {toward: the next place its walk
-    crosses into}; to the walker also {to: where its walk ends, arrives_in: world seconds left}. None when it is not
-    walking."""
+    crosses into}; to the walker also {to: where its walk ends, arrives_in: world seconds left}. A walk inside the
+    place it stands in (step walk=True) shows {within: the place}; to the walker {to: the spot, arrives_in}. None when
+    it is not walking."""
     lay = e["state"].get("layout")
     al = lay.get("along") if isinstance(lay, dict) else None
     if not isinstance(al, dict) or not al.get("to") or al.get("stop") is not None:
@@ -201,6 +205,11 @@ def on_way(w: "World", e: dict[str, Any], me: bool = False) -> dict[str, Any] | 
     if left <= 0:
         return None
     nxt = w.get(str(al["to"]))
+    if al["to"] == e["parent_id"]:
+        out = {"within": nxt["name"] if nxt else None}
+        if me:
+            out.update({"to": al.get("spot") or lay.get("at"), "arrives_in": round(left)})
+        return out
     out: dict[str, Any] = {"toward": nxt["name"] if nxt else None}
     if me:
         end = w.get(str(al.get("dest") or al["to"]))

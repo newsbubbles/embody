@@ -2135,6 +2135,23 @@ class World:
                          payload={"at": at or lay.get("at"), "to": al.get("to"), "why": why, **({"by": by} if by else {}),
                                   **({"verb": verb} if verb else {})})
 
+    def _walk_end(self, eid: str, sid: str) -> None:
+        """A walk inside one place (step walk=True) arrives: its `along` goes, its `at` (where it ends) holds, and
+        everyone there gets `stepped` {at, frame, arrived: true}. Nothing when that walk was stopped or replaced."""
+        from .positions import frame_of
+        e = self.get(eid)
+        lay = e["state"].get("layout") if e else None
+        al = lay.get("along") if isinstance(lay, dict) else None
+        if not isinstance(al, dict) or al.get("timer") != sid or al.get("to") != e["parent_id"]:
+            return
+        e["state"]["layout"] = {k: v for k, v in lay.items() if k != "along"}
+        self._touch(e)
+        route = al.get("route") or [None]
+        self.emit("stepped", actor=eid, target=eid, reach=1,
+                  payload={"at": lay.get("at"), "frame": frame_of(self, eid), "arrived": True,
+                           **({"heading": lay["heading"]} if lay.get("heading") is not None else {}),
+                           "from": {"at": route[0], "heading": lay.get("heading")}})
+
     def _touch(self, e: dict[str, Any]) -> None:
         e["version"] += 1
         e["updated_seq"] = self.store.next_seq(self.id)
@@ -3493,6 +3510,9 @@ class World:
             return
         if kind == "patrol":  # a mind's patrol: one step of its body's loop, written to no log but the walking
             self._patrol_step(eid, p)
+            return
+        if kind == "step_walked":  # a step(walk=True) comes to its end (positions.WALK_END)
+            self._walk_end(eid, item["id"])
             return
         # Any other scheduled kind is just an event that fires later (listeners may react).
         self.emit(kind, actor=p.get("actor"), target=eid, reach=int(p.get("reach", 1)), payload=p)

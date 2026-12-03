@@ -683,12 +683,15 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
 
     @tool()
     @_wrap
-    def step(to: Any = None, heading: float | None = None, principal: str | None = None) -> dict[str, Any]:
+    def step(to: Any = None, heading: float | None = None, walk: bool = False,
+             principal: str | None = None) -> dict[str, Any]:
         """A short move inside your place without a go: to=[x, y] in the place's frame, or a landmark's name. At most
         as far as you walk since your last step; past the place's edge or into something solid it stops short with
         clipped=true. heading= (compass degrees, 0 north, 90 east) sets which way you face; with no to= you turn in
-        place. Returns {at, frame, heading?}; everyone here gets a quiet `stepped` with the same."""
-        return S(principal).step(to, heading=heading)
+        place. Returns {at, frame, heading?}; everyone here gets a quiet `stepped` with the same. walk=true walks the
+        whole way in world time (to a spot, or beside someone or something here): you are `moving` till you arrive,
+        anything you do stops you, and `stepped` with arrived: true says you got there."""
+        return S(principal).step(to, heading=heading, walk=walk)
 
     @tool()
     @_wrap

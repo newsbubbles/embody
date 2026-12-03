@@ -4611,13 +4611,18 @@ class Session:
             raise Rejected(f"{_SAY_BURST} lines in a minute is the most anyone says", hint="wait() and listen")
         dq.append(now)
 
-    def step(self, to: Any = None, heading: float | None = None) -> dict[str, Any]:
+    def step(self, to: Any = None, heading: float | None = None, walk: bool = False) -> dict[str, Any]:
         """A short move inside the place you stand in, without a `go`: to=[x, y] in the place's frame (z keeps your
         floor) or a landmark's or a thing's name there. `heading` (compass degrees, 0 north, 90 east) sets which way
         the body faces; with no `to` it turns in place. As far as your body walks since its last step (its
         `speed_mps`, else the world's `walk_mps`, else 1.4 m/s; a second's worth when the clock is paused), never out
         of the place's extent or into anything solid: a step past either stops short with `clipped: true`. Everyone
-        here gets a quiet `stepped {at, frame}`; wait(positions=true) collects them."""
+        here gets a quiet `stepped {at, frame}`; wait(positions=true) collects them.
+
+        walk=True walks the whole way in world time instead, at the same pace: to a spot, or beside a thing or someone
+        here (where they stand now). The body is `moving` while it walks and its spot follows the clock; anything it
+        does or has done to it stops it where it is (`halted`), and on arriving everyone here gets `stepped` with
+        `arrived: true`, so a wait wakes then."""
         self._tick()
         w = self.world
         me = self._me()
@@ -4644,6 +4649,8 @@ class Session:
         if not isinstance(speed, (int, float)) or speed <= 0:
             speed = w.need(w.root_id)["state"].get("walk_mps")
         speed = float(speed) if isinstance(speed, (int, float)) and speed > 0 else 1.4
+        if walk and cur["at"] and cur["how"] in ("own", "grid"):
+            return self._walk_in_place(me, here, cur, to, heading, speed)
         ck = w.clock()
         last = self.engine._stepped.get((w.id, me))
         secs = 1.0 if (last is None or not ck["running"] or ck["rate"] <= 0) else min(max(w.t - last, 0.0), _STEP_MAX_S)
@@ -4654,6 +4661,54 @@ class Session:
         out = {"ok": True, "at": at, "frame": frame, "event": _public_event(ev)}
         if facing is not None:
             out["heading"] = facing
+        if clipped:
+            out["clipped"] = True
+            if blocked:
+                out["blocked_by"] = blocked
+            else:
+                out["hint"] = "a step goes as far as you walk since your last one; step(to=..., walk=true) walks the " \
+                              "whole way in world time"
+        if (where := posn.spot_words(w, here["id"], at)):
+            out["where"] = where
+        return out
+
+    def _walk_in_place(self, me: str, here: dict[str, Any], cur: dict[str, Any], to: Any, heading: float | None,
+                       speed: float) -> dict[str, Any]:
+        """step(walk=True): the whole way to `to` in world time, as `layout.along` (its spot follows the clock, as on a
+        way) with a timer that ends it. Short of the place's edge or anything solid, as a step is."""
+        w = self.world
+        at, clipped, blocked = posn.walk(w, me, to, None)
+        start = [round(float(x), 2) for x in cur["at"]][:3]
+        dist = math.dist(start[:2], at[:2])
+        if dist < 0.5:
+            raise Rejected("you are there already", hint="step(to=[x, y]) for a step, step(heading=...) to turn")
+        secs = dist / speed
+        self._acted()
+        label = to if isinstance(to, str) else posn.spot_words(w, here["id"], at)
+        w.store.begin()
+        try:
+            w.halt_on_way(me, me, None, "stepped")
+            sid = w.schedule(secs, posn.WALK_END, entity=me, log=False)
+            lay = dict(self._own_layout(me))
+            face = heading if heading is not None else posn.heading_of(start, at)
+            along = {"route": [start, at], "t0": w.t, "t1": w.t + secs, "to": here["id"], "timer": sid,
+                     **({"spot": label} if label else {})}
+            w.patch(me, {"layout": {**lay, "at": at, "along": along, **({"heading": face} if face is not None else {})}},
+                    actor=me, replace=True, log=False)
+            frame = posn.frame_of(w, me)
+            ev = w.emit("stepped", actor=me, target=me, reach=1,
+                        payload={"at": start, "frame": frame, "walking": {"to": at, "arrives": round(w.t + secs, 1)},
+                                 **({"heading": face} if face is not None else {}),
+                                 "from": {"at": lay.get("at"), "heading": lay.get("heading")}})
+            w.store.commit()
+        except Exception:
+            w.store.rollback()
+            raise
+        self.engine._stepped[(w.id, me)] = w.t
+        out = {"ok": True, "walking": True, "from": start, "to": at, "frame": frame, "metres": round(dist, 1),
+               "arrives_in": round(secs), "arrives_at": round(w.t + secs), "event": _public_event(ev),
+               "how": "you are on your way; anything you do stops you where you are, and you get stepped with "
+                      "arrived: true when you get there"}
         if clipped:
             out["clipped"] = True
             if blocked:
