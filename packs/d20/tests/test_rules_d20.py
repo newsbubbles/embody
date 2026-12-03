@@ -340,11 +340,21 @@ def test_search_the_downed_and_harvest_the_vein():
     assert state(gm, "Ore vein")["ember"] == 2
 
 
-def test_search_aimed_at_a_place_points_to_check():
+def test_search_aimed_at_a_place_a_thing_or_nothing_points_to_check():
     eng, gm, you = outpost()
     you.act("go", "The Yard")
     with pytest.raises(Rejected) as r:
         you.act("search", "The Yard")
+    assert r.value.code == "wrong_target_type" and "check(params=" in r.value.hint
+    # with no target, or aimed at a thing, the refusal points the same way (Nate 2026-12-03: a guest never searched a
+    # room, the refusal had said only that search works on a creature)
+    with pytest.raises(Rejected) as r:
+        you.act("search")
+    assert r.value.code == "missing_target" and "check(params=" in r.value.hint
+    thing = next(c["name"] for c in you.perceive()["present"] if c["type"] != "creature" and "creature" not in
+                 gm.inspect(c["id"])["schema_chain"])
+    with pytest.raises(Rejected) as r:
+        you.act("search", thing)
     assert r.value.code == "wrong_target_type" and "check(params=" in r.value.hint
 
 

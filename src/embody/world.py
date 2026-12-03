@@ -2691,7 +2691,9 @@ class World:
         if verb in acts:
             tt = acts[verb].get("targets")
             if tt is not None and target_id is None:
-                hint = f"{verb} works on a {tt}; pick one perceive lists"
+                # no target is a deed where you stand: the verb's own word for that place, where it has one
+                hint = ((self._misaimed(acts[verb], actor["parent_id"]) if actor["parent_id"] else None)
+                        or f"{verb} works on a {tt}; pick one perceive lists")
                 if params and not acts[verb].get("params"):
                     hint = f"{verb} takes the {tt} as its target, not in params: {verb}(target=<a {tt} perceive lists>)"
                 raise Rejected(f"{verb} needs a target", hint=hint, layer="call", code="missing_target")

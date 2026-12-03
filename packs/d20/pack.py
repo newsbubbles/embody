@@ -175,8 +175,9 @@ COMBATANT_ACTIONS = {
     "challenge": {"script": "challenge", "doc": "Call someone out: a duel nobody else may enter", "targets": "creature", "scope": "here"},
     "search": {"script": "search", "doc": "Take what you can carry off someone who is down, dead or asleep (a sleeper by stealth: "
                                           "fumble and they wake); the rest stays on them", "targets": "creature", "scope": "here", "duration": 5,
-               "misaimed": {"place": "search takes from a body that is down, dead or asleep; to go over a place for what is hidden, "
-                                     "check there: check(params={skill: the skill for finding, dc: ...}); guide('skills') lists the skills"}},
+               "misaimed": {"entity": "search takes from a body that is down, dead or asleep; to go over the place you stand "
+                                      "in for what is hidden, check: check(params={skill: the skill for finding, dc: ...}); "
+                                      "guide('skills') lists the skills"}},
     "sleep": {"script": "sleep", "doc": "Lie down and sleep: you mend twice as fast, hear only what is loud or done to you, and are "
                                         "easy prey. Your next deed wakes you; so do a blow, a word to you and a noise", "duration": 2},
     "wake": {"script": "wake", "doc": "Wake someone asleep here with a shake and a word", "targets": "creature", "scope": "here",
