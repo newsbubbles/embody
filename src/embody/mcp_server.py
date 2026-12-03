@@ -804,13 +804,15 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
     def define_schema(id: str, extends: str | None = None, doc: str = "", state: dict[str, Any] | None = None,
                       space: dict[str, Any] | None = None, actions: dict[str, Any] | None = None,
                       listeners: list[dict[str, Any]] | None = None,
-                      behaviors: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                      behaviors: list[dict[str, Any]] | None = None, glance: list[str] | None = None) -> dict[str, Any]:
         """(author) Define or redefine an entity type. actions={verb: {script, doc, targets?, params?, reach?, duration?, scope?}}
         (targets = a type: the verb is the holder's; none: the verb is done to the object; scope held|here|exits|any
         keeps impossible pairs out of affordances). listeners=[{script, kinds?, unless_embodied?}],
-        behaviors=[{script, every}], space={kind: grid|plane, ...}. Existing entities of the type pick up the new definition."""
+        behaviors=[{script, every}], space={kind: grid|plane, ...}. glance=[state keys]: what others see of this kind
+        where it is one of many in a look (who is here, contents, find); inspect shows the rest; types below inherit
+        it; left out, a redefinition keeps it. Existing entities of the type pick up the new definition."""
         return s.define_schema(id, extends=extends, doc=doc, state=state, space=space, actions=actions,
-                               listeners=listeners, behaviors=behaviors)
+                               listeners=listeners, behaviors=behaviors, glance=glance)
 
     @tool()
     @_wrap

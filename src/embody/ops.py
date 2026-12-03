@@ -2388,9 +2388,9 @@ class Session:
             "ambient": self._ambient(here),
             "you": self._sheet_card(self._card(ent, full=True, me=True)),
             "goals": [g for g in ent["state"].get("goals") or [] if g.get("status", "active") == "active"],
-            "holding": [self._card(c) for c in w.children(me)],
+            "holding": [self._card(c, glance=True) for c in w.children(me)],
             "here": self._place_card(here) if here else None,
-            "present": [self._card(c) for c in w.children(here_id) if c["id"] != me and w.sees(me, c)]
+            "present": [self._card(c, glance=True) for c in w.children(here_id) if c["id"] != me and w.sees(me, c)]
             if here_id else [],
             "exits": self._exits(here_id, me) if here_id else [],
             "relations": self._relations(me),
@@ -3082,9 +3082,16 @@ class Session:
         w = self.world
         return looks_mod.card_lines(w, e, band, w.t, float(w.meta().get("day_seconds") or 86400))
 
-    def _card(self, e: dict[str, Any], full: bool = False, me: bool = False) -> dict[str, Any]:
+    def _card(self, e: dict[str, Any], full: bool = False, me: bool = False, glance: bool = False) -> dict[str, Any]:
+        """An entity as a reader sees it. glance: one of many in a look (who is here, what a thing holds, a search): the
+        state keys its schema names for a glance, marked so, where the world names some; inspect shows the rest. The
+        host's hand and the body itself always read it whole."""
         w = self.world
         card = {"id": e["id"], "type": e["type"], "name": e["name"], "state": self._visible_state(e, full, me)}
+        keys = w.glance_keys(e["type"]) if glance and not (full or me or self._privileged()) else None
+        if keys is not None:
+            card["state"] = {k: card["state"][k] for k in keys if k in card["state"]}
+            card["glance"] = True
         if e["state"].get("count") is not None:
             card["count"] = int(e["state"]["count"])  # a stack: coins, 60 of them
         if e["pos"] is not None:
@@ -3157,7 +3164,7 @@ class Session:
         card = self._place_card(here)
         card["breadcrumb"] = [b for b in card["breadcrumb"] if self._reader_sees(b["id"])]
         return {"world": w.id, "t": w.t, "ambient": self._ambient(here), "here": card,
-                "present": [self._card(c) for c in w.children(pid) if self._reader_sees(c["id"])],
+                "present": [self._card(c, glance=True) for c in w.children(pid) if self._reader_sees(c["id"])],
                 "exits": [x for x in self._exits(pid) if self._reader_sees(x["to"])]}
 
     def _reader_feed(self, timeout: float, kinds: list[str] | None, since: int | None, poll: float,
@@ -3288,7 +3295,7 @@ class Session:
         card["parent"] = e["parent_id"]
         card["schema_chain"] = [s["id"] for s in w.schema_chain(e["type"])]
         card["doc"] = w.schema(e["type"])["doc"]
-        card["contents"] = [self._card(c) for c in w.children(eid) if full or not c["state"].get("hidden")]
+        card["contents"] = [self._card(c, glance=True) for c in w.children(eid) if full or not c["state"].get("hidden")]
         if not full and not self._readable(e):
             card["contents"] = []  # its access keeps r from you: what it is, not what is in it
         rels = self._relations(eid)
@@ -3352,7 +3359,7 @@ class Session:
         rows = w.find(type=type, name=name, under=self._resolve(under) if under else None,
                       parent=self._resolve(parent) if parent else None, state=state, limit=limit, offset=offset,
                       keep=None if everything else keep)
-        return [self._card(r) for r in rows]
+        return [self._card(r, glance=True) for r in rows]
 
     def history(self, since: int = 0, until: int | None = None, kinds: list[str] | None = None,
                 touching: str | None = None, limit: int = 50, newest: bool = False, between: str | None = None,
@@ -5203,7 +5210,8 @@ class Session:
         `sort` by id or extends."""
         self._need(AUTHOR)
         rows = [{"id": s["id"], "extends": s["extends"], "doc": s["doc"], "actions": sorted(s["actions"]),
-                 "listeners": s["listeners"], "behaviors": s["behaviors"], "state": s["state"]}
+                 "listeners": s["listeners"], "behaviors": s["behaviors"], "state": s["state"],
+                 **({"glance": s["glance"]} if s.get("glance") is not None else {})}
                 for s in self.world.schemas()]
         return _view(rows, limit, offset, sort, keep=(lambda r: r["extends"] == extends) if extends else None)
 

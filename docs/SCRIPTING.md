@@ -19,7 +19,10 @@ define_schema("arena", extends="place", space={"dims": 2, "bounds": [8, 8], "gri
               listeners=[{"script": "turns", "kinds": ["before_act"]}])
 define_schema("rat", extends="creature", behaviors=[{"script": "wander", "every": 5}])
 define_schema("fighter", extends="creature", behaviors=[{"script": "thirst", "every": 60, "always": True}])
+define_schema("crate", extends="thing", glance=["description", "label"])
 ```
+
+`glance` names the state keys others see on a card of that kind where it is one of many in a look: who and what is here in perceive, what you hold, the contents of what you inspect, find's results, the watch page. Everywhere else the card is whole: `inspect` of that one thing, `recall(about=...)`, your own card, and the host's hand (owner, authors, narrators, observers). A kind below inherits its parent's glance until it names its own; a redefinition that leaves `glance` out keeps it, and `glance=[]` shows no state at a glance. The `secret` list still wins over it. A glance card carries `glance: true`, so an agent knows `inspect` shows more. A world that names no glance shows every card whole, as before. The keys are the world's to choose: what a stranger would take in at a look (a description, what they wear, whether they are hurt), never a sheet of forty.
 
 ## Worlds are folders
 

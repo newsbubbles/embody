@@ -203,11 +203,12 @@ _ADDED_COLS = {"principal": (("role", "TEXT"), ("grant_id", "TEXT"), ("last_seen
                           ("limits", "TEXT"), ("parent_id", "TEXT"), ("slots", "INTEGER"),
                           ("made", "TEXT"), ("vouched", "INTEGER"), ("spent_hash", "TEXT"), ("held", "TEXT"),
                           ("parts", "TEXT"), ("traveller", "TEXT")),
-               "oauth": (("conn", "TEXT"),)}
+               "oauth": (("conn", "TEXT"),),
+               "schema": (("glance", "TEXT"),)}
 
 JSON_COLS = {
     "world": {"counters", "meta"},
-    "schema": {"state", "space", "actions", "listeners", "behaviors", "senses"},
+    "schema": {"state", "space", "actions", "listeners", "behaviors", "senses", "glance"},
     "script": set(),
     "entity": {"state", "pos"},
     "edge": {"data"},

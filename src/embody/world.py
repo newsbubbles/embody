@@ -1504,7 +1504,10 @@ class World:
     def define_schema(self, id: str, extends: str | None = None, doc: str = "", state: dict[str, Any] | None = None,
                       space: dict[str, Any] | None = None, actions: dict[str, Any] | None = None,
                       listeners: list[dict[str, Any]] | None = None, behaviors: list[dict[str, Any]] | None = None,
-                      senses: list[str] | None = None) -> dict[str, Any]:
+                      senses: list[str] | None = None, glance: list[str] | None = None) -> dict[str, Any]:
+        """glance: the state keys others see on this kind's card where it is one of many in a look (glance_keys). None
+        keeps what the schema had, so redefining a schema for its actions or its state keeps its glance; [] shows no
+        state at a glance."""
         if id != BASE_TYPE and extends is None:
             extends = BASE_TYPE
         if extends and extends != id and self.store.get("schema", self.id, extends) is None:
@@ -1519,11 +1522,14 @@ class World:
                 raise Rejected("listeners and behaviors are dicts with a 'script' key",
                                hint='listeners=[{"script": "guard_rules", "kinds": ["before_act"]}], '
                                     'behaviors=[{"script": "wander", "every": 10}]')
+        if glance is not None and (not isinstance(glance, list) or not all(isinstance(k, str) and k for k in glance)):
+            raise Rejected("glance is a list of state keys", hint='glance=["description", "looks"]')
         old = self.store.get("schema", self.id, id)
         row = {
             "world_id": self.id, "id": id, "extends": extends if id != BASE_TYPE else None, "doc": doc,
             "state": state or {}, "space": space, "actions": actions or {}, "listeners": listeners or [],
             "behaviors": behaviors or [], "senses": senses or [], "version": (old["version"] + 1) if old else 1,
+            "glance": glance if glance is not None else (old or {}).get("glance"),
         }
         self.store.put("schema", row)
         self._schema_cache.clear()
@@ -1584,6 +1590,11 @@ class World:
             chain.append(s)
             cur = s["extends"]
         return chain
+
+    def glance_keys(self, type: str) -> list[str] | None:
+        """The state keys a card of this type shows at a glance: the nearest schema up the chain that names them, or
+        None (the whole state, as anywhere a world names none)."""
+        return next((s["glance"] for s in self.schema_chain(type) if s.get("glance") is not None), None)
 
     def is_a(self, type: str, ancestor: str) -> bool:
         return any(s["id"] == ancestor for s in self.schema_chain(type))

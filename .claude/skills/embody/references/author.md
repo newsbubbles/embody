@@ -5,6 +5,7 @@ Read this before you make or change a world: schemas, scripts, rules, timers, th
 Order: `create_world` > `define_script` > `define_schema` > `spawn` places > `connect` them > spawn contents > `layout` the map > `set_rule(root, ...)` for the storyline > `schedule` timers > `clock(turn=3)` > play it yourself once.
 
 - Read `guide('scripting')` first; it is the full ctx reference.
+- A kind whose bodies carry many state keys names its `glance` (`define_schema(..., glance=[keys])`): the few keys others see where it is one of many in a look. `inspect` shows the rest. Without one, a crowded place comes back cut (docs/SCRIPTING.md).
 - What a world already does, before you ask for an engine change (SKILL.md, "Engine or world?"):
   - Refuse an act by what it carries (a link in a note, a name, a word): a `before_act` rule on the root sees every act's verb and params and says no with `ctx.reject(reason, hint)`.
   - Set up each new guest (a plot, a line on a roster): a `before_act` rule makes what a body lacks the first time it acts (or the guest's first verb, a profile, does it); world code, so what it makes is this instance's state, not a line in changes.jsonl. Rules do not hear `embodied`: a join itself runs no world code.

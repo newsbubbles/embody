@@ -1004,7 +1004,7 @@
     "why": "SQL column types and names, store tables",
     "sample": "counters, meta"
   },
-  "src/embody/store.py:95feeea8b3": {
+  "src/embody/store.py:954d145d48": {
     "kind": "contract",
     "why": "SQL column types and names, store tables",
     "sample": "actions, behaviors, listeners, senses, space, state"
@@ -1379,7 +1379,7 @@
     "why": "OAuth's two grant types (RFC 6749 4.1.3, 6), the token endpoint's dispatch table; metadata and registration list its keys",
     "sample": "authorization_code, refresh_token"
   },
-  "src/embody/store.py:f88ba65701": {
+  "src/embody/store.py:cfb5a54cd1": {
     "kind": "contract",
     "why": "SQL column types and names, store tables",
     "sample": "grants, oauth, principal"
@@ -1393,5 +1393,9 @@
     "kind": "contract",
     "why": "SQL column types and names, store tables",
     "sample": "TEXT, conn"
+  },
+  "src/embody/store.py:eeb206b2a0": {
+    "kind": "contract",
+    "why": "SQL column types and names, store tables"
   }
 }
