@@ -59,3 +59,45 @@ def test_redefining_a_schema_keeps_its_glance_and_a_secret_stays_secret():
     assert _present(s)["Crate"]["state"] == {} and _present(s)["Crate"]["glance"]
     with pytest.raises(Rejected, match="list of state keys"):
         gm.define_schema("crate", extends="thing", glance="description")
+
+
+def test_a_look_asks_for_fewer_keys_and_never_gets_more():
+    eng, gm, s = _yard(glance=["description", "label"])
+    # a player's list narrows what the schema shows, never past it; their own card narrows too
+    b = s.perceive(glance=["label", "weight"])
+    seen = {c["name"]: c for c in b["present"]}
+    assert seen["Crate"]["state"] == {"label": "SALT"}  # weight is not in the schema's glance: not shown
+    assert set(b["you"]["state"]) <= {"label", "weight"} and b["you"]["glance"]
+    assert s.inspect("Crate", glance=["weight", "stamp"])["state"] == {"weight": 40, "stamp": "harbour office"}
+    assert [c["state"] for c in s.find(type="crate", glance=["label"])] == [{"label": "SALT"}, {"label": "SALT"}]
+    # the host picks from its whole view; a secret stays the host's
+    gm.patch("Crate", {"secret": ["stamp"]})
+    host = {c["name"]: c for c in gm.perceive(from_entity="Prisoner", glance=["weight"])["present"]}
+    assert host["Crate"]["state"] == {"weight": 40}
+    assert gm.inspect("Crate", glance=["stamp"])["state"] == {"stamp": "harbour office"}
+    assert s.inspect("Crate", glance=["stamp"])["state"] == {}
+    # no list: as before; a bad list says what it takes
+    assert "weight" in s.inspect("Crate")["state"]
+    with pytest.raises(Rejected, match="list of state keys"):
+        s.perceive(glance="label")
+
+
+def test_set_glance_names_a_kinds_glance_and_keeps_the_rest_of_its_schema():
+    eng, gm, s = _yard()
+    gm.define_script("knock", "def apply(ctx):\n    return {}\n")
+    gm.define_schema("crate", extends="thing", doc="a crate", actions={"tap": {"script": "knock"}})
+    r = gm.set_glance("crate", ["label"])
+    assert r["ok"] and r["glance"] == ["label"]
+    assert _present(s)["Crate"]["state"] == {"label": "SALT"} and "tap" in s.inspect("Crate")["actions"]
+    gm.set_glance("crate", None)
+    assert "weight" in _present(s)["Crate"]["state"] and "glance" not in _present(s)["Crate"]
+
+
+def test_the_door_takes_a_looks_glance(tmp_path):
+    import asyncio
+    from embody.mcp_server import build_server
+    eng, gm, s = _yard(glance=["description", "label"])
+    srv = build_server(s, tmp_path / "x.db", engine=eng)
+    r = asyncio.run(srv.call_tool("perceive", {"glance": ["label"]}))
+    out = (getattr(r, "structured_content", None) or getattr(r, "structuredContent", None))["result"]
+    assert {c["name"]: c for c in out["present"]}["Crate"]["state"] == {"label": "SALT"}

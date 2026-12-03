@@ -38,8 +38,8 @@ if TYPE_CHECKING:
     from .ops import Engine, Session
 
 USE_LINE = re.compile(r'^\s*use\(\s*["\']([\w./-]+)["\']\s*\)\s*(#.*)?$')
-RECORDED_OPS = ["define_schema", "spawn", "introduce", "patch", "rename", "move", "destroy", "link", "connect", "unlink", "relate",
-                "unrelate", "set_rule", "clear_rule", "schedule", "unschedule", "rules_changed"]
+RECORDED_OPS = ["define_schema", "set_glance", "spawn", "introduce", "patch", "rename", "move", "destroy", "link",
+                "connect", "unlink", "relate", "unrelate", "set_rule", "clear_rule", "schedule", "unschedule", "rules_changed"]
 
 BUILD_SKELETON = '''"""{name}: a world for embody. Edit this file and the scripts beside it; load it with
 `load_world("{id}")`, renew a live game with `load_world("{id}", upgrade=True)`."""

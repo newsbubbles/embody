@@ -37,7 +37,7 @@ from . import handbooks
 from . import links as links_mod
 from . import far as far_mod
 from . import looks as looks_mod
-from .world import ALWAYS_SECRET, LIMITS_HEAD, ORACLE_LIMITS, ORACLE_SCRIPT, ORACLE_TIMEOUT, ORACLE_TIMEOUT_MAX, Rejected, World, kept_from_self, rules_only_keys, _HOST_KINDS, _INTERNAL_KINDS, _PRIVATE_KINDS, _public_event, own_verbs
+from .world import ALWAYS_SECRET, LIMITS_HEAD, ORACLE_LIMITS, ORACLE_SCRIPT, ORACLE_TIMEOUT, ORACLE_TIMEOUT_MAX, Rejected, World, check_glance, kept_from_self, rules_only_keys, _HOST_KINDS, _INTERNAL_KINDS, _PRIVATE_KINDS, _public_event, own_verbs
 from .workspace import USE_LINE, Workspace, read_scripts, resolve_uses, restore_world, save_world
 
 AUTHOR = "author"
@@ -371,6 +371,7 @@ class Session:
             self.capabilities = []  # a read-only grant on one part reads it as anyone would, never in full
         self.default_fuel = 20_000
         self._building = False
+        self._want: list[str] | None = None  # the keys this one look asked for (glance=), while it runs
 
     @contextlib.contextmanager
     def building(self):
@@ -662,6 +663,8 @@ class Session:
             if src.startswith(LIMITS_HEAD):
                 src = src.split("\n", 1)[1] if "\n" in src else ""
             args["source"] = LIMITS_HEAD + json.dumps(lim, sort_keys=True) + "\n" + src
+        elif op == "set_glance":
+            named(args["id"], "schemas")
         elif op == "define_schema":
             named(args["id"], "schemas")
             kw = args.get("kw") or {}
@@ -2349,8 +2352,27 @@ class Session:
 
     # ---- perception --------------------------------------------------------------
 
+    @contextlib.contextmanager
+    def _narrowed(self, glance: list[str] | None) -> Any:
+        """glance=[keys] on a look: every card in it keeps only those of the keys it would show anyway, so a list asks
+        for less, never for more. A look inside another (join's) keeps the outer one's."""
+        check_glance(glance)
+        if glance is None:
+            yield
+            return
+        prev, self._want = self._want, list(glance)
+        try:
+            yield
+        finally:
+            self._want = prev
+
     def perceive(self, cursor: int | None = None, from_entity: str | None = None, events: int = 30,
-                 layout: bool = False, far: bool = False) -> dict[str, Any]:
+                 layout: bool = False, far: bool = False, glance: list[str] | None = None) -> dict[str, Any]:
+        with self._narrowed(glance):
+            return self._perceive(cursor, from_entity, events, layout, far)
+
+    def _perceive(self, cursor: int | None, from_entity: str | None, events: int, layout: bool,
+                  far: bool) -> dict[str, Any]:
         self._tick()
         w = self.world
         if self._reader():
@@ -3085,13 +3107,14 @@ class Session:
     def _card(self, e: dict[str, Any], full: bool = False, me: bool = False, glance: bool = False) -> dict[str, Any]:
         """An entity as a reader sees it. glance: one of many in a look (who is here, what a thing holds, a search): the
         state keys its schema names for a glance, marked so, where the world names some; inspect shows the rest. The
-        host's hand and the body itself always read it whole."""
+        host's hand and the body itself read it whole. A look's own glance=[keys] narrows every card it shows."""
         w = self.world
         card = {"id": e["id"], "type": e["type"], "name": e["name"], "state": self._visible_state(e, full, me)}
         keys = w.glance_keys(e["type"]) if glance and not (full or me or self._privileged()) else None
-        if keys is not None:
-            card["state"] = {k: card["state"][k] for k in keys if k in card["state"]}
-            card["glance"] = True
+        for ks in (keys, self._want):  # the schema's glance, then the look's own list: each keeps less, never more
+            if ks is not None:
+                card["state"] = {k: card["state"][k] for k in ks if k in card["state"]}
+                card["glance"] = True
         if e["state"].get("count") is not None:
             card["count"] = int(e["state"]["count"])  # a stack: coins, 60 of them
         if e["pos"] is not None:
@@ -3278,7 +3301,12 @@ class Session:
             out.append({"relation": h["relation"], "participants": h["participants"], "data": h["data"], "id": h["id"]})
         return out[:50]
 
-    def inspect(self, entity: str, limit: int | None = None, offset: int = 0) -> dict[str, Any]:
+    def inspect(self, entity: str, limit: int | None = None, offset: int = 0,
+                glance: list[str] | None = None) -> dict[str, Any]:
+        with self._narrowed(glance):
+            return self._inspect(entity, limit, offset)
+
+    def _inspect(self, entity: str, limit: int | None, offset: int) -> dict[str, Any]:
         self._tick()
         w = self.world
         eid = self._resolve(entity)
@@ -3328,9 +3356,14 @@ class Session:
 
     def find(self, type: str | None = None, name: str | None = None, under: str | None = None,
              parent: str | None = None, state: dict[str, Any] | None = None, limit: int = 30,
-             offset: int = 0) -> list[dict[str, Any]]:
+             offset: int = 0, glance: list[str] | None = None) -> list[dict[str, Any]]:
         """One page of matches, oldest first: at most FIND_PAGE. A full page may have more after it: ask again with
         offset moved on by the page. A limit past the page is refused, never cut short in silence."""
+        with self._narrowed(glance):
+            return self._find(type, name, under, parent, state, limit, offset)
+
+    def _find(self, type: str | None, name: str | None, under: str | None, parent: str | None,
+              state: dict[str, Any] | None, limit: int, offset: int) -> list[dict[str, Any]]:
         if limit > FIND_PAGE or limit < 1 or offset < 0:
             raise Rejected(f"find returns 1 to {FIND_PAGE} a page (asked for limit={limit}, offset={offset})",
                            hint=f"find(..., limit={FIND_PAGE}, offset={max(0, offset)}), then offset={max(0, offset) + FIND_PAGE} "
@@ -5157,6 +5190,14 @@ class Session:
         self._record("define_schema", id=id, **kw)
         return {"ok": True, "schema": id, "version": row["version"]}
 
+    def set_glance(self, id: str, glance: list[str] | None = None) -> dict[str, Any]:
+        """Name the state keys others see of a kind at a glance, the rest of the schema as it stands. None: whole
+        again (or its parent's glance)."""
+        self._need(AUTHOR)
+        row = self.world.set_glance(id, glance)
+        self._record("set_glance", id=id, glance=glance)
+        return {"ok": True, "schema": id, "glance": glance, "version": row["version"]}
+
     def _expand_uses(self, sid: str, source: str) -> str:
         """use("x") lines, expanded as the loader expands them: x from the world's stored scripts, else from a pack's
         include files (scripts/_x.py), the world folder's own packs before the workspace's, so a script file defines
@@ -6234,7 +6275,7 @@ OPS = [
     "invite", "grants", "revoke", "evict", "hold_seat", "requests", "minds", "chronicle", "chronicle_arc",
     "publish_chronicle", "perceive", "inspect", "find", "history", "history_count", "act", "act_many", "more", "say", "gesture", "cross", "remember", "intend", "recall", "wait",
     "step", "reclaim", "away",
-    "define_schema", "define_script", "schemas", "scripts", "script_source",
+    "define_schema", "set_glance", "define_script", "schemas", "scripts", "script_source",
     "spawn", "introduce", "patch", "rename", "move", "destroy", "link", "connect", "unlink", "relate", "unrelate", "layout", "map",
     "measure", "set_rule", "clear_rule", "schedule", "unschedule", "clock", "timers", "summary", "mirror", "act_as", "say_as",
     "chmod", "chown", "program", "unprogram", "programs", "review", "guide", "rules_changed", "verify",
@@ -6259,8 +6300,8 @@ LAYERS: dict[str, tuple[str, list[str]]] = {
         "ask_readers", "review", "review_script", "verify", "rules_changed", "chronicle", "chronicle_arc",
         "publish_chronicle", "create_world", "fork_world", "save", "restore"]),
     "building": ("Making the world: kinds, things, places, rules, scripts and access.", [
-        "define_schema", "define_script", "schemas", "scripts", "script_source", "spawn", "introduce", "patch", "rename",
-        "move", "destroy", "link", "connect", "unlink", "relate", "unrelate", "layout", "set_rule", "clear_rule",
+        "define_schema", "set_glance", "define_script", "schemas", "scripts", "script_source", "spawn", "introduce",
+        "patch", "rename", "move", "destroy", "link", "connect", "unlink", "relate", "unrelate", "layout", "set_rule", "clear_rule",
         "schedule", "unschedule", "mirror", "chmod", "chown", "act_as", "say_as", "grant_verb", "take_verb"]),
     "oracle": ("An app's door into the world: the verbs it offers and its answers.", ["offer", "answer"]),
 }
@@ -6563,7 +6604,7 @@ def allowed_ops(role: str) -> frozenset[str]:
 # Ops that write where canon and a grant's limits are checked before they run (Session._hold).
 _HELD = frozenset({"spawn", "introduce", "patch", "rename", "move", "destroy", "link", "connect", "unlink", "relate", "unrelate", "schedule", "layout",
                    "unschedule", "act_as", "say_as", "remember", "intend", "set_rule", "clear_rule", "define_script",
-                   "define_schema", "clock", "create_world", "fork_world", "save", "restore", "mirror", "chmod", "chown",
+                   "define_schema", "set_glance", "clock", "create_world", "fork_world", "save", "restore", "mirror", "chmod", "chown",
                    "program", "unprogram"})
 
 

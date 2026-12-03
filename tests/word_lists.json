@@ -129,7 +129,7 @@
     "why": "roles, the ops each role may call, HTTP schemes and link-preview crawler user-agent tokens (protocol names, not language)",
     "sample": "act_as, chmod, chown, connect, destroy, intend, introduce, layout, link, minds, move, patch, recall, relate, remember, r"
   },
-  "src/embody/grants.py:0da8366a12": {
+  "src/embody/grants.py:df0932865a": {
     "kind": "contract",
     "why": "roles, the ops each role may call, HTTP schemes and link-preview crawler user-agent tokens (protocol names, not language)",
     "sample": "chronicle, chronicle_arc, clear_rule, create_world, define_schema, define_script, fork_world, grant_verb, mirror, publis"
@@ -699,7 +699,7 @@
     "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
     "sample": "always_there, appeared, arrived, built, delivered"
   },
-  "src/embody/ops.py:b7b61ffdd5": {
+  "src/embody/ops.py:688473c19d": {
     "kind": "contract",
     "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
     "sample": "act, act_as, act_many, answer, answer_ask, ask_owner, ask_readers, ask_reply, asks_to_owner, away, chmod, chown, chronic"
@@ -729,7 +729,7 @@
     "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
     "sample": "answer_ask, ask_readers, chronicle, chronicle_arc, create_world, evict, flaws, fork_world, grants, hold_seat, invite, li"
   },
-  "src/embody/ops.py:9fdc882049": {
+  "src/embody/ops.py:f60e03d0ac": {
     "kind": "contract",
     "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
     "sample": "act_as, chmod, chown, clear_rule, connect, define_schema, define_script, destroy, grant_verb, introduce, layout, link, m"
@@ -784,7 +784,7 @@
     "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
     "sample": "act, clock, find, history, history_count, inspect, join, leave, perceive, recall, say, seats, summary, use, wait, worlds"
   },
-  "src/embody/ops.py:d319cba737": {
+  "src/embody/ops.py:a10cad514b": {
     "kind": "contract",
     "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
     "sample": "act_as, chmod, chown, clear_rule, clock, connect, create_world, define_schema, define_script, destroy, fork_world, inten"
@@ -1084,7 +1084,7 @@
     "why": "the bearer header syntax and the door's reply keys",
     "sample": "'raw' in r"
   },
-  "src/embody/workspace.py:0e1944aa07": {
+  "src/embody/workspace.py:f817f0a378": {
     "kind": "contract",
     "why": "ops a world build may log and store tables",
     "sample": "clear_rule, connect, define_schema, destroy, introduce, link, move, patch, relate, rename, rules_changed, schedule, set_"

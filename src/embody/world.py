@@ -1522,8 +1522,7 @@ class World:
                 raise Rejected("listeners and behaviors are dicts with a 'script' key",
                                hint='listeners=[{"script": "guard_rules", "kinds": ["before_act"]}], '
                                     'behaviors=[{"script": "wander", "every": 10}]')
-        if glance is not None and (not isinstance(glance, list) or not all(isinstance(k, str) and k for k in glance)):
-            raise Rejected("glance is a list of state keys", hint='glance=["description", "looks"]')
+        check_glance(glance)
         old = self.store.get("schema", self.id, id)
         row = {
             "world_id": self.id, "id": id, "extends": extends if id != BASE_TYPE else None, "doc": doc,
@@ -1590,6 +1589,17 @@ class World:
             chain.append(s)
             cur = s["extends"]
         return chain
+
+    def set_glance(self, id: str, glance: list[str] | None) -> dict[str, Any]:
+        """A schema's glance alone, the rest of it as it stands (a pack's schema the world did not write). None: whole
+        again, or its parent's."""
+        check_glance(glance)
+        old = self.schema(id)
+        row = {**old, "glance": glance, "version": old["version"] + 1}
+        self.store.put("schema", row)
+        self._schema_cache.clear()
+        self.emit("schema_defined", target=None, reach=0, payload={"schema": id, "version": row["version"]})
+        return row
 
     def glance_keys(self, type: str) -> list[str] | None:
         """The state keys a card of this type shows at a glance: the nearest schema up the chain that names them, or
@@ -4314,6 +4324,12 @@ _PRIVATE_KINDS = frozenset({"remembered", "intended", "act_refused", "program_re
 _HOST_KINDS = frozenset({"act_refused", "program_refused", "regrouped", "hand"})
 # State keys no other body reads, whatever the entity's own `secret` list says.
 ALWAYS_SECRET = frozenset({"memory", "brief", "goals", "policy", "cooldowns", "idle_orders", "say_map"})
+
+
+def check_glance(keys: Any) -> None:
+    """A glance is a list of state keys (or None)."""
+    if keys is not None and (not isinstance(keys, list) or not all(isinstance(k, str) and k for k in keys)):
+        raise Rejected("glance is a list of state keys", hint='glance=["description", "looks"]')
 
 
 def kept_from_self(ent: dict[str, Any] | None) -> set[str]:

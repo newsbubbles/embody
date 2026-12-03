@@ -519,7 +519,8 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
     @tool()
     @_wrap
     def perceive(cursor: int | None = None, from_entity: str | None = None, events: int = 30,
-                 principal: str | None = None, layout: bool = False, far: bool = False) -> dict[str, Any]:
+                 principal: str | None = None, layout: bool = False, far: bool = False,
+                 glance: list[str] | None = None) -> dict[str, Any]:
         """Everything you sense from where you are: place, who and what is here, exits, what you hold, who you know
         (with standing, and the last exchanges with those here: recall(about=) for the rest), places you have been,
         the verbs you could try (with the reason when one is not possible), and events since your cursor. Your own
@@ -529,26 +530,31 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
         with the size of each thing laid out (radius, size or footprint, and heading).
         far=true adds `in_sight`: up to 8 things seen far off (a city, a tower, a ridge), each with bearing, distance in
         words, band (far or mid) and the line it shows from there, plus `heard` and `smelled` when a sound or a smell
-        reaches you from afar. Each verb's doc is in `verb_docs`, once."""
-        return S(principal).perceive(cursor=cursor, from_entity=from_entity, events=events, layout=layout, far=far)
+        reaches you from afar. Each verb's doc is in `verb_docs`, once. glance=[state keys]: every card shows only
+        those of the keys it would show anyway (yours too), for a lighter look; it never shows more."""
+        return S(principal).perceive(cursor=cursor, from_entity=from_entity, events=events, layout=layout, far=far,
+                                     glance=glance)
 
     @tool()
     @_wrap
-    def inspect(entity: str, principal: str | None = None, limit: int = 0, offset: int = 0) -> dict[str, Any]:
+    def inspect(entity: str, principal: str | None = None, limit: int = 0, offset: int = 0,
+                glance: list[str] | None = None) -> dict[str, Any]:
         """One entity in full: state, contents, relations, actions, schema chain. Must be within reach unless you are an
-        author or observer. limit (0 for all) and offset page the contents and the relations."""
-        return S(principal).inspect(entity, limit or None, offset)
+        author or observer. limit (0 for all) and offset page the contents and the relations. glance=[state keys]:
+        it and its contents show only those of the keys they would show anyway."""
+        return S(principal).inspect(entity, limit or None, offset, glance=glance)
 
     @tool()
     @_wrap
     def find(type: str | None = None, name: str | None = None, under: str | None = None,
              parent: str | None = None, state: dict[str, Any] | None = None, limit: int = 30, offset: int = 0,
-             principal: str | None = None) -> list[dict[str, Any]]:
+             principal: str | None = None, glance: list[str] | None = None) -> list[dict[str, Any]]:
         """Structured search, one page at a time (limit 1 to 100, oldest first). type matches the schema chain, name
         is a substring, under limits to a subtree, parent to direct children, state matches exact key values. A full
-        page may have more: call again with offset moved on by limit. Embodied principals search their own place."""
+        page may have more: call again with offset moved on by limit. Embodied principals search their own place.
+        glance=[state keys]: each match shows only those of the keys it would show anyway."""
         return S(principal).find(type=type, name=name, under=under, parent=parent, state=state, limit=limit,
-                                 offset=offset)
+                                 offset=offset, glance=glance)
 
     @tool()
     @_wrap
@@ -813,6 +819,13 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
         it; left out, a redefinition keeps it. Existing entities of the type pick up the new definition."""
         return s.define_schema(id, extends=extends, doc=doc, state=state, space=space, actions=actions,
                                listeners=listeners, behaviors=behaviors, glance=glance)
+
+    @tool()
+    @_wrap
+    def set_glance(id: str, glance: list[str] | None = None) -> dict[str, Any]:
+        """(author) Name the state keys others see of a kind where it is one of many in a look, the rest of its schema
+        as it stands (a pack's kind you did not write). None: whole again, or its parent's glance."""
+        return s.set_glance(id, glance)
 
     @tool()
     @_wrap
