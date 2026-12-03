@@ -73,3 +73,17 @@ def test_a_program_on_the_engine_still_gets_the_whole_look():
     s.join("two-rooms", "Prisoner")
     b = s.perceive()
     assert "more" not in b and len(b["present"]) == 153
+
+
+def test_a_look_carries_the_last_exchanges_only_with_those_here():
+    from tests.test_minds import ferry
+    eng, gm = ferry()
+    you = eng.session("you")
+    you.join("ferry-at-dusk", "Traveler")
+    you.act("talk", "Mara", {"about": "ferry"})
+    mara = next(k for k in you.perceive()["knows"] if k["name"] == "Mara")
+    assert mara["here"] is True and mara["last_exchanges"]
+    gm.move("Traveler", "The Reeds")
+    mara = next(k for k in you.perceive()["knows"] if k["name"] == "Mara")
+    assert mara["here"] is False and "last_exchanges" not in mara and mara["count"] >= 1
+    assert you.recall(about="Mara")["exchanges"]  # all that passed is one call away

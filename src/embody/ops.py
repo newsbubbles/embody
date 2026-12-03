@@ -2995,19 +2995,24 @@ class Session:
         return out
 
     def _knows(self, me: str) -> list[dict[str, Any]]:
-        """Who this entity knows: each `knows` edge with its data (standing, notes) and the last exchanges
-        between the two, pulled from the log. The log stays the single source of truth."""
+        """Who this entity knows: each `knows` edge with its data (standing, notes), and for those here, the last
+        exchanges between the two, pulled from the log (the log stays the single source of truth). Those elsewhere
+        carry none: recall(about=...) has all that passed (a player's look, 2026-12-02: five exchanges for each of
+        thirty people was its biggest part)."""
         w = self.world
         out = []
         words = w.understands(me)
+        place = w.need(me)["parent_id"]
         for e in w.edges(me, "knows", "out"):
             o = w.get(e["target"])
             if o is None:
                 continue
-            out.append({"who": e["target"], "name": o["name"], "type": o["type"], **e["data"],
-                        "here": o["parent_id"] == w.need(me)["parent_id"],
-                        "last_exchanges": [_exchange(x, words or x["actor"] == me)
-                                           for x in w.exchanges(me, e["target"], limit=5)]})
+            row = {"who": e["target"], "name": o["name"], "type": o["type"], **e["data"],
+                   "here": o["parent_id"] == place}
+            if row["here"]:
+                row["last_exchanges"] = [_exchange(x, words or x["actor"] == me)
+                                         for x in w.exchanges(me, e["target"], limit=5)]
+            out.append(row)
         return out[:30]
 
     def _visible_state(self, e: dict[str, Any], full: bool = False, me: bool = False) -> dict[str, Any]:
