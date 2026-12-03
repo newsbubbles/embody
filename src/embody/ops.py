@@ -3384,8 +3384,10 @@ class Session:
         def keep(r: dict[str, Any]) -> bool:
             if r["state"].get("hidden") and not (privileged and self._sees(r["id"], plot)):
                 return False
-            # a reader: what anyone may read, and a state filter only on keys anyone reads: never an oracle on a secret
-            return not reader or (self._reader_sees(r["id"]) and all(k in self._visible_state(r) for k in (state or {})))
+            # a state filter only on keys the finder may read: never an oracle on a secret
+            if not privileged and state and not all(k in self._visible_state(r) for k in state):
+                return False
+            return not reader or self._reader_sees(r["id"])
 
         # a host's hand with no `under` sees every row, so the page is cut by the world's own read, which stops early
         everything = privileged and not self.limits.get("under")
@@ -4834,7 +4836,12 @@ class Session:
         notes = [n for n in (ent["state"].get("memory") or []) if name and name in str(n.get("text", "")).lower()]
         goals = [g for g in (ent["state"].get("goals") or [])
                  if name and (name in str(g.get("text", "")).lower() or name in str(g.get("why") or "").lower())]
-        return {"entity": me, "about": self._card(o, full=full and self._sees(o["id"])), "edges": mine, "groups": shared,
+        card = self._card(o, full=full and self._sees(o["id"]))
+        if not full and not w.reachable(me, them)[0] and them not in w.ancestors(me):
+            # out of reach, they are what you remember of them: the card as it stands now is what inspect shows, in
+            # reach, never a way to read anyone's state from afar
+            card = {"id": card["id"], "name": card["name"], "type": card["type"], "in_reach": False}
+        return {"entity": me, "about": card, "edges": mine, "groups": shared,
                 "exchanges": [_exchange(x, full or x["actor"] == me or w.understands(me))
                               for x in w.exchanges(me, them, limit=min(limit, 10), before=before)],
                 "between": between[-limit:], "notes": notes[-limit:], "goals": goals,
