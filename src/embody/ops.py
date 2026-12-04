@@ -2411,7 +2411,7 @@ class Session:
             "you": self._sheet_card(self._card(ent, full=True, me=True)),
             "goals": [g for g in ent["state"].get("goals") or [] if g.get("status", "active") == "active"],
             "holding": [self._card(c, glance=True) for c in w.children(me)],
-            "here": self._place_card(here) if here else None,
+            "here": self._place_card(here, me) if here else None,
             "present": [self._card(c, glance=True) for c in w.children(here_id) if c["id"] != me and w.sees(me, c)]
             if here_id else [],
             "exits": self._exits(here_id, me) if here_id else [],
@@ -3256,10 +3256,15 @@ class Session:
         public = set(w.meta().get("public_timers") or [])
         return r["kind"] in public and not actor and (not tgt or tgt in w.ancestors(under))
 
-    def _place_card(self, e: dict[str, Any]) -> dict[str, Any]:
+    def _place_card(self, e: dict[str, Any], me: str | None = None) -> dict[str, Any]:
+        """A place's card with its breadcrumb: the places it lies in, innermost first. For a body's own look (me), a
+        hidden one is left out unless it shows itself to them or they know the way to it (World.sees, knows_way): the
+        name of a place no one may see never comes with standing under it. The host's hand reads every one."""
         w = self.world
         card = self._card(e)
-        card["breadcrumb"] = [{"id": a, "name": w.get(a)["name"]} for a in w.ancestors(e["id"]) if w.get(a)]
+        full = me is None or self._privileged()
+        card["breadcrumb"] = [{"id": a, "name": x["name"]} for a in w.ancestors(e["id"]) if (x := w.get(a))
+                              and (full or w.sees(me, x) or w.knows_way(me, a))]
         sp = w.space_of(e["id"])
         if sp:
             card["space"] = sp
