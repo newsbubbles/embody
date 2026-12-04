@@ -22,7 +22,7 @@ def define(s):
                                       "params": {"count": "how many of a stack"}},
                              "drop": {"script": "drop", "doc": "Put down", "targets": "thing", "scope": "held"},
                              "give": {"script": "give", "doc": "Hand over", "targets": "creature", "scope": "here",
-                                      "params": {"item": "what", "count": "how many"}},
+                                      "params": {"item": "what", "count": "how many", "pays_for": "what it pays for"}},
                              "put": {"script": "put", "doc": "Put it on or in", "targets": "thing",
                                      "params": {"item": "what", "count": "how many"}},
                              "burn": {"script": "burn", "doc": "Burn it", "targets": "thing"},

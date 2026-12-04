@@ -1,5 +1,6 @@
 """A param nothing reads is refused with the names the verb takes (an agent guessed `topic` for talk's `about`, and the
-deed went out empty). A key the verb's script names, or any script reads from params, still passes."""
+deed went out empty). A verb that declares params takes those and no others; for one that declares none, a key its
+script names, or any script reads from params, still passes."""
 
 import pytest
 
@@ -48,11 +49,14 @@ def test_a_param_nothing_reads_is_refused_with_the_names_the_verb_takes():
     assert talked[-1]["payload"]["about"] == "pale wax"
 
 
-def test_keys_a_script_names_or_a_rule_reads_still_pass():
+def test_a_verb_that_declares_params_takes_only_those_and_one_that_declares_none_is_lenient():
     w, i, p = talking_world()
-    p.act("talk", "Bo", {"about": "wax", "loud": True})  # undeclared, but the verb's script reads it
-    p.act("talk", "Bo", {"about": "wax", "mood": "glum"})  # undeclared, but a rule reads it off the event
-    p.act("hum", "Bo", {"about": "wax"})  # a verb that declares nothing: its script still reads about
+    # declared params are the whole list (Nate, 2026-12-04): a key its script or a rule reads is refused unless declared
+    for stray in ({"loud": True}, {"mood": "glum"}):
+        with pytest.raises(Rejected) as r:
+            p.act("talk", "Bo", {"about": "wax", **stray})
+        assert r.value.code == "unknown_param" and r.value.reason == f"talk takes about, not {next(iter(stray))}"
+    p.act("hum", "Bo", {"about": "wax"})  # a verb that declares nothing: a key its script reads still passes
     with pytest.raises(Rejected) as r:
         p.act("hum", "Bo", {"tune": "low"})
     assert r.value.reason == "hum takes no params, not tune"

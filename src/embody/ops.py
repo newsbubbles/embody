@@ -3991,9 +3991,10 @@ class Session:
                        layer="call", code="params_not_object", accepts=list(declared))
 
     def _stray_params(self, me: str, verb: str, tid: str | None, params: dict[str, Any] | None) -> None:
-        """A param nothing reads is dropped without a word and the deed goes out empty (talk with `topic` for `about`
-        answered with the default line). Refuse it, naming the params the verb takes. A key is known when the verb
-        declares it, its script names it, or any script reads it from params (a rule reading an attack's weapon)."""
+        """A param nothing reads is dropped without a word and the deed goes out wrong (a key under another name than
+        the verb's own fell back to the verb's default). Refuse it, naming the params the verb takes. A verb that declares its `params` takes those and no others (Nate, 2026-12-04).
+        One that declares none: a key is known when its script names it or any script reads it from params (a rule
+        reading an attack's weapon)."""
         if not params:
             return
         w = self.world
@@ -4003,8 +4004,11 @@ class Session:
         except Rejected:
             return  # the act says why
         declared = adef.get("params") or {}
-        stray = [k for k in params if k not in declared and k not in _named_in(s)]
-        if stray:
+        if declared:
+            stray = [k for k in params if k not in declared]
+        else:
+            stray = [k for k in params if k not in _named_in(s)]
+        if stray and not declared:
             read = set().union(*(_read_keys(w.script(r["id"])) for r in w.scripts()))
             stray = [k for k in stray if k not in read]
         if not stray:

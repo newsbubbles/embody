@@ -109,7 +109,10 @@ SEW = _a("clothing_sew", "Sew a garment from cloth you carry: an hour, here",
           "look": "the line others see", "detail": "what shows within two metres", "cut": "long, cropped...",
           "pattern": "striped, embroidered...", "details": "short phrases: brass buttons, a frayed hem",
           "size": "xs to xxl (default yours)", "hood": "true: it has a hood", "opens": "true: it opens at the front",
-          "sleeves": "true: sleeves that roll", "from": "which cloth"}, duration=3600)
+          "sleeves": "true: sleeves that roll", "from": "which cloth",
+          "accessory": "true: worn over the rest, needing no slot of its own (default its kind's)",
+          "armor": "true: it fits exactly, as armour does", "plural": "true: a pair (boots, gloves)",
+          "warmth": "0 to 3, how warm it keeps"}, duration=3600)
 
 # what a world mixes into its person schema: a body's own verbs
 BODY_VERBS = {
