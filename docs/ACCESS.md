@@ -117,8 +117,8 @@ Ops, open to players and minds (they refuse without a live frame in hand):
   `ctx.target` whom it is done to, and perceive lists it against every reachable entity of that type. Nobody else can
   turn it on the body that holds it. A frame cannot give `targets`: its code is held to its own thing.
 - `unprogram(thing, verb)` takes one off (with the frame that made it in hand).
-- `programs(thing=None)` lists the verbs on a thing, or what the frames in your hands have made, with the source of
-  your own.
+- `programs(thing=None)` lists the verbs on a thing, or what the frames in your hands have made, each with its doc and
+  the params it takes, and with the source of your own.
 - `review(thing, verb, approve=True)`, for the owner and author: a reviewed verb goes live, or comes off.
 
 The owner and author `program` anything without a frame, and `frame=...` holds their code to one.

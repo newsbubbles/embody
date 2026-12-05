@@ -242,6 +242,16 @@ def test_a_rider_aboard_is_still_the_caller_and_a_frame_reads_only_its_machine_a
     assert (st["wits"], st["skills"]) == (1, {"blade": 1})
 
 
+def test_programs_lists_the_params_a_verb_was_programmed_with():
+    # a host programmed params on a machine's verb and programs() showed none, so it could not tell they took (12-05)
+    eng, w, gm, sam, nate = yard()
+    gm.program("Cart", "chime", HAIL, doc="Ring it", params={"what": "the note to ring"})
+    row = next(v for v in gm.programs("Cart")["verbs"] if v["verb"] == "chime")
+    assert row["params"] == {"what": "the note to ring"} and row["doc"] == "Ring it"
+    with pytest.raises(Rejected) as why:
+        nate.act("chime", "Cart", {"note": "low"})  # declared params are the whole list
+    assert why.value.code == "unknown_param" and "what" in why.value.reason
+
 def test_caps_review_revoke_and_the_grant_following_the_frame():
     eng, w, gm, sam, nate = yard()
     sam.act("take", "Wright's frame")

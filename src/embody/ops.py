@@ -5669,8 +5669,8 @@ class Session:
         mine = {f["id"] for f in self._frames()}
 
         def row(eid: str, verb: str, entry: dict[str, Any]) -> dict[str, Any]:
-            out = {"thing": eid, "verb": verb, "doc": entry.get("doc", ""), "frame": entry.get("frame"),
-                   "pending": bool(entry.get("pending"))}
+            out = {"thing": eid, "verb": verb, "doc": entry.get("doc", ""), "params": entry.get("params") or {},
+                   "frame": entry.get("frame"), "pending": bool(entry.get("pending"))}
             if self._staff() or entry.get("frame") in mine:
                 src = w.store.get("script", w.id, entry["script"])
                 out["source"] = src["source"].split("\n", 1)[1] if src and src["source"].startswith(LIMITS_HEAD) else (src or {}).get("source")
