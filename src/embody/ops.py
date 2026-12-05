@@ -5090,7 +5090,8 @@ class Session:
                clock: Callable[[], float], sleep: Callable[[float], None], poll: float = 0.5) -> dict[str, Any]:
         """wait(until=...): the oracle. Rescans from `since` (an embodied principal: its cursor, which does not
         move until the condition fires), keeps the last 200 events it may see, and evaluates the expression on a
-        copy of what it may know: never the engine's own objects, never anyone's secrets."""
+        copy of what it may know: never the engine's own objects, never anyone's secrets. The host's hand may watch
+        with no body; its reply then says `embodied: false`, so a watch that means to hold a seat knows it has none."""
         cond = _until_script(until)
         start = clock()
         with self.engine.lock:
@@ -5136,6 +5137,8 @@ class Session:
                     # true on the room as it stands, with no event at all: armed again, it fires again at once
                     already = first and bool(cond.call("until", env=self._watch_view(me, []), fuel=20_000))
                     b = self._watch_reply(me, until, seen, hi, full)
+                    if not me:
+                        b["embodied"] = False
                     if already:
                         b["already"] = True
                         b["note"] = ("this was already true when you armed it, without any event: it fires again at "
@@ -5146,7 +5149,8 @@ class Session:
                 if timed_out:  # the shape a fire has, with the cursor where it stood: call again from there
                     return {"world": w.id, "t": w.t, "timed_out": True, "fired": False, "until": until,
                             "since": since, "cursor": since, "seen": len(seen), "ambient": view["ambient"],
-                            "here": view["here"], "present": view["present"], "events": []}
+                            "here": view["here"], "present": view["present"], "events": [],
+                            **({} if me else {"embodied": False})}
             if scan >= head:
                 self._doze(bell, timeout - (clock() - start), poll, sleep, timed)
 

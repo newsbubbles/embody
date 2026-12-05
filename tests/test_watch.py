@@ -180,6 +180,49 @@ def test_watch_over_a_hosted_door_rejoins_fires_and_times_out(tmp_path, capsys):
         t.join(timeout=5)
 
 
+def test_watch_rejoins_a_host_hand_whose_seat_was_released(tmp_path, capsys):
+    # the host's hand may watch with no body, so its released seat was never refused and --rejoin never took it
+    # again: three hours watching a seat nobody held (12-05)
+    uvicorn = pytest.importorskip("uvicorn")
+    import threading
+    import time
+    from embody.mcp_server import build_server, http_app
+    from tests.test_grants import _free_port, owner
+    from tests.test_ops import engine_with_two_rooms
+    eng, w, i = engine_with_two_rooms()
+    port = _free_port()
+    eng.public_url = f"http://127.0.0.1:{port}/mcp"
+    gm = owner(eng)
+    gm.patch("Prisoner", {"playable": True})
+    inv = gm.invite("author", entity="Prisoner", label="Host hand")
+    hand = eng.session_for_token(inv["token"])
+    hand.join("two-rooms")
+    assert w.embodied(i["Prisoner"])["id"] == inv["principal"]
+    gm.evict(inv["principal"])
+    assert w.embodied(i["Prisoner"]) is None
+    srv = build_server(gm, None, eng, http_only=True)
+    server = uvicorn.Server(uvicorn.Config(http_app(srv), host="127.0.0.1", port=port, log_level="error"))
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    door = tmp_path / ".mcp.json"
+    door.write_text(json.dumps({"mcpServers": {"w": {"type": "http", "url": eng.public_url,
+                                                     "headers": {"Authorization": f"Bearer {inv['token']}"}}}}))
+    try:
+        assert cli_main(["watch", "--door", str(door), "--until", "False", "--for", "1s"]) == 0  # no --rejoin: bodiless
+        assert capsys.readouterr().out.startswith("TIME UP") and w.embodied(i["Prisoner"]) is None
+        assert cli_main(["watch", "--door", str(door), "--until", "t >= 0", "--for", "5s", "--rejoin"]) == 0
+        out = capsys.readouterr()
+        assert out.out.startswith("FIRED: t >= 0") and "lapsed" in out.err
+        assert w.embodied(i["Prisoner"])["id"] == inv["principal"]
+    finally:
+        server.should_exit = True
+        t.join(timeout=5)
+
+
 def test_a_watch_that_loses_the_door_says_why_and_wakes_its_runner(tmp_path, capsys, monkeypatch):
     import embody.watch_door as wd
     from tests.test_grants import _free_port

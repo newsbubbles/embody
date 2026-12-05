@@ -130,6 +130,17 @@ async def _watch(args: argparse.Namespace) -> int:
                                   + "\nnothing is watched now: fix the condition, then "
                                   + rearm_line(args).replace("re-arm before you stop: ", ""))
                             return 2
+                        if args.rejoin and isinstance(r, dict) and r.get("embodied") is False:
+                            # the host's hand watches on with no body, so a released seat is not refused: take it again
+                            j = _one(await s.call_tool("join", {"world_id": world, **who}))
+                            if isinstance(j, dict) and j.get("ok") is False:
+                                print(f"REFUSED: {j.get('reason', '')}" + (f"\nhint: {j.get('hint')}" if j.get("hint") else "")
+                                      + "\nnothing is watched now: fix the condition, then "
+                                      + rearm_line(args).replace("re-arm before you stop: ", ""))
+                                return 2
+                            print(f"(the seat had lapsed; took it again at t={j.get('t', '?')})", file=sys.stderr)
+                            since = None
+                            continue
                         if not isinstance(r, dict) or "raw" in r:
                             raw = r.get("raw") if isinstance(r, dict) else r
                             print(f"REFUSED: the door answered {str(raw)[:400]}"
