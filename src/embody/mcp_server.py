@@ -467,11 +467,20 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
 
     @tool()
     @_wrap
-    def requests(limit: int = 50, offset: int = 0, side: str = "") -> list[dict[str, Any]]:
-        """(owner) Seat requests people left on the world's page, newest first: name, how to reach them, the side
-        that draws them, why. Filter by side; page with limit (1 to 500) and offset. Answer one with invite(...) and
-        send the paste where they asked."""
-        return S(None).requests(limit, offset, side)
+    def requests(limit: int = 50, offset: int = 0, side: str = "", state: str = "") -> list[dict[str, Any]]:
+        """(owner) Seat requests people left on the world's page, newest first: id, name, how to reach them, the side
+        that draws them, why, what they wrote `about` themselves for a character, and state (waiting, ready, closed).
+        Filter by side or state; page with limit (1 to 500) and offset. Make the seat with invite(...), then
+        answer_request(id, note, invite) puts it on their private status link."""
+        return S(None).requests(limit, offset, side, state)
+
+    @tool()
+    @_wrap
+    def answer_request(id: str, note: str = "", invite: str = "") -> dict[str, Any]:
+        """(owner) Answer a seat request: `note` is what they read (who their character is, or why no seat),
+        `invite` the paste invite() gave for their seat. Both show at the private status link they got when they
+        asked, so nobody sends anything. Answering again replaces it."""
+        return S(None).answer_request(id, note, invite)
 
     @tool()
     @_wrap

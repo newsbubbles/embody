@@ -5,7 +5,12 @@ answers built on the server from the world as it is.
                          the owner published with publish_chronicle: no player's words unless the owner put them there
   GET /now.json          the clock, the day's phases, and counts (bodies held, people, open seats): no names, no places
                          (/reach.json is the same feed by its first world's name, kept for pages already out)
-  POST /seat-request     someone asking for a seat; kept in a file beside the database for the owner's `requests()`
+  POST /seat-request     someone asking for a seat; kept in a file beside the database for the owner's `requests()`.
+                         The answer carries a private status link, /seat-request/<token>, theirs alone
+  GET /seat-request/<token>
+                         that request's status: waiting, or the owner's answer (answer_request) with its note and
+                         invite. The page folder's seat-request.html when it has one (the page reads <token>.json),
+                         else the JSON itself
   GET /chronicle.xml     the published days as RSS 2.0, newest first, for a world whose meta sets `public_rss`;
                          otherwise the page folder's own chronicle.xml, if it has one
 
@@ -15,10 +20,12 @@ log public. The page is plain files; a path that names a hidden file or climbs o
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
 import json
 import mimetypes
 import re
+import secrets
 import time
 from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
@@ -36,7 +43,9 @@ TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".ico": "image/x-icon",
          ".xml": "application/xml; charset=utf-8"}
 CHUNK = 256 * 1024
-LIMITS = {"name": 60, "contact": 120, "why": 400}
+LIMITS = {"name": 60, "contact": 120, "why": 400, "about": 1500}
+NOTE_MAX, INVITE_MAX = 1500, 2000  # an owner's answer to a request: the note they read, the invite's paste
+BODY_MAX = 24 * 1024           # bytes a seat request may be, form-encoded: room for `about` in any script
 PER_ADDRESS = (3, 3600.0)       # requests one address may send in this many seconds
 PER_DAY = 200                   # requests the door takes in a day, from everyone
 RSS_ITEMS = 20                  # days the RSS feed carries, newest first
@@ -71,6 +80,9 @@ class Site:
     async def handle(self, scope: dict[str, Any], receive: Any, send: Any, path: str) -> bool:
         """Answer if this path is the site's; False hands it on to the door."""
         method = scope.get("method") or "GET"
+        if path.startswith("/seat-request/") and method in ("GET", "HEAD"):
+            await self._seat_status(scope, send, path[len("/seat-request/"):], method == "HEAD")
+            return True
         if path == "/seat-request":
             if method != "POST":
                 await _send(send, 405, b'{"ok": false, "reason": "a seat request is a POST"}', "application/json")
@@ -119,7 +131,7 @@ class Site:
             return None
         return f
 
-    async def _serve_file(self, scope: dict[str, Any], send: Any, f: Path, head: bool) -> None:
+    async def _serve_file(self, scope: dict[str, Any], send: Any, f: Path, head: bool, extra: tuple = ()) -> None:
         """A file, whole or by one byte range (a phone's video player asks for ranges and plays nothing without them)."""
         size = f.stat().st_size
         ctype = TYPES.get(f.suffix.lower()) or mimetypes.guess_type(f.name)[0] or "application/octet-stream"
@@ -141,7 +153,7 @@ class Site:
             status = 206
         length = end - start + 1 if size else 0
         hdrs = [(b"content-type", ctype.encode()), (b"content-length", str(length).encode()),
-                (b"accept-ranges", b"bytes"), (b"cache-control", cache)]
+                (b"accept-ranges", b"bytes"), (b"cache-control", cache), *extra]
         if status == 206:
             hdrs.append((b"content-range", f"bytes {start}-{end}/{size}".encode()))
         await send({"type": "http.response.start", "status": status, "headers": hdrs})
@@ -411,21 +423,24 @@ class Site:
         while True:
             msg = await receive()
             raw += msg.get("body", b"")
-            if len(raw) > 8192:
+            if len(raw) > BODY_MAX:
                 await _send(send, 413, b'{"ok": false, "reason": "too long"}', "application/json")
                 return
             if not msg.get("more_body"):
                 break
         form = "application/x-www-form-urlencoded" in _headers(scope).get(b"content-type", b"").decode("latin-1")
 
-        async def answer(status: int, reason: str = "") -> None:
-            if form:  # a browser without JavaScript posted the form: send it back to the page
-                where = b"/#seat" if status < 300 else b"/?seat=" + str(status).encode() + b"#seat"
+        async def answer(status: int, reason: str = "", token: str = "") -> None:
+            if form:  # a browser without JavaScript posted the form: on to its status page, or back to the form
+                where = (b"/seat-request/" + token.encode() if token else b"/#seat") if status < 300 \
+                    else b"/?seat=" + str(status).encode() + b"#seat"
                 await send({"type": "http.response.start", "status": 303,
                             "headers": [(b"location", where), (b"content-length", b"0")]})
                 await send({"type": "http.response.body", "body": b""})
             else:
-                await _send(send, status, json.dumps({"ok": status < 300, **({"reason": reason} if reason else {})}).encode(),
+                await _send(send, status, json.dumps({"ok": status < 300, **({"reason": reason} if reason else {}),
+                                                      **({"key": token, "status": "/seat-request/" + token}
+                                                         if token else {})}).encode(),
                             "application/json")
 
         try:
@@ -442,6 +457,7 @@ class Site:
             await answer(202)  # the field people cannot see: something filled it in; it looks taken and is kept nowhere
             return
         ask = {k: " ".join(str(d.get(k) or "").split()) for k in ("name", "contact", "side", "why")}
+        ask["about"] = _lines(d.get("about"))
         sides = None
         if self.world_id and self.engine.store.get("world", None, self.world_id):
             sides = self.engine.world(self.world_id).meta().get("seat_sides")
@@ -463,7 +479,9 @@ class Site:
             return
         self._asks[who] = mine + [now]
         self._day.append(now)
-        row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "world": self.world_id, **ask}
+        token = secrets.token_urlsafe(18)
+        row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "world": self.world_id,
+               "id": "req-" + secrets.token_hex(4), "key": _key(token), **ask}
         try:
             self.requests.parent.mkdir(parents=True, exist_ok=True)
             with self.requests.open("a", encoding="utf-8", newline="\n") as fh:
@@ -471,20 +489,112 @@ class Site:
         except OSError:
             await answer(500, "the request could not be kept")
             return
-        await answer(201)
+        await answer(201, token=token)
+
+    async def _seat_status(self, scope: dict[str, Any], send: Any, rest: str, head: bool) -> None:
+        """One request's status, for whoever holds its link. Only the token's hash is kept, so the file alone opens
+        no status page; the page and its JSON send no referrer, so the link never leaves on a click to the join."""
+        raw = rest.endswith(".json")
+        token = rest[:-5] if raw else rest
+        quiet = ((b"cache-control", b"no-store"), (b"referrer-policy", b"no-referrer"), (b"x-robots-tag", b"noindex"))
+        page = self._file("/seat-request.html")
+        if not raw and page is not None:
+            await self._serve_file(scope, send, page, head, extra=quiet[1:])
+            return
+        found = None
+        if re.fullmatch(r"[A-Za-z0-9_-]{16,64}", token) and self.world_id:
+            found = await asyncio.to_thread(seat_status, self.requests, self.world_id, token)
+        if found is None:
+            await _send(send, 404, b'{"ok": false, "reason": "no request with that link"}', "application/json",
+                        extra=quiet, head=head)
+            return
+        await _send(send, 200, json.dumps({"ok": True, **found}, ensure_ascii=False).encode("utf-8"),
+                    "application/json", extra=quiet, head=head)
 
 
-def read_requests(path: str | Path | None, world_id: str, limit: int | None = 50) -> list[dict[str, Any]]:
-    """The seat requests kept for one world, newest first. limit None: every one."""
+def _state(answer: dict[str, Any] | None) -> str:
+    return "waiting" if not answer else ("ready" if answer.get("invite") else "closed")
+
+
+def _key(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _lines(text: Any) -> str:
+    """Free text kept with its line breaks: each line's spaces squeezed, at most one blank line in a row."""
+    out: list[str] = []
+    for line in str(text or "").splitlines():
+        line = " ".join(line.split())
+        if line or (out and out[-1]):
+            out.append(line)
+    return "\n".join(out).strip()
+
+
+def _rows(path: str | Path | None, world_id: str) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """One world's requests, oldest first, and the last answer to each by request id. A request from before ids
+    has one made from what it says, the same on every read."""
     if not path or not Path(path).is_file():
-        return []
-    out = []
+        return [], {}
+    asks: list[dict[str, Any]] = []
+    answers: dict[str, dict[str, Any]] = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         try:
             r = json.loads(line)
         except ValueError:
             continue
-        if isinstance(r, dict) and r.get("world") == world_id:
-            out.append(r)
-    rows = list(reversed(out))  # newest first
-    return rows if limit is None else rows[:limit]
+        if not isinstance(r, dict) or r.get("world") != world_id:
+            continue
+        if r.get("answer"):
+            answers[r["answer"]] = r
+            continue
+        if not r.get("id"):
+            made = "|".join(str(r.get(k) or "") for k in ("at", "name", "contact"))
+            r["id"] = "req-" + hashlib.sha256(made.encode("utf-8")).hexdigest()[:8]
+        asks.append(r)
+    return asks, answers
+
+
+def read_requests(path: str | Path | None, world_id: str, limit: int | None = 50) -> list[dict[str, Any]]:
+    """The seat requests kept for one world, newest first, each with its id and `state` (waiting; ready, answered
+    with an invite; closed, answered without one): never the status link's key, nor the invite an answer carries. limit None: every one."""
+    asks, answers = _rows(path, world_id)
+    out = []
+    for r in reversed(asks):  # newest first
+        a = answers.get(r["id"])
+        row = {k: v for k, v in r.items() if k != "key"}
+        row["link"] = bool(r.get("key"))  # whether the asker has a status link to read an answer at
+        row["state"] = _state(a)
+        if a:
+            row["answered"] = a.get("at")
+            row["note"] = a.get("note", "")
+            row["invited"] = bool(a.get("invite"))
+        out.append(row)
+    return out if limit is None else out[:limit]
+
+
+def seat_status(path: str | Path | None, world_id: str, token: str) -> dict[str, Any] | None:
+    """What the holder of a status link reads: when they asked, and the owner's answer once there is one. Nothing
+    of what they wrote is sent back, so a link that leaks shows nobody their name or contact."""
+    key = _key(token)
+    asks, answers = _rows(path, world_id)
+    r = next((r for r in asks if r.get("key") and secrets.compare_digest(r["key"], key)), None)
+    if r is None:
+        return None
+    a = answers.get(r["id"])
+    out: dict[str, Any] = {"world": world_id, "asked": r.get("at"), "state": _state(a)}
+    if a:
+        out.update({"answered": a.get("at"), "note": a.get("note", ""), "invite": a.get("invite", "")})
+    return out
+
+
+def answer_request(path: str | Path, world_id: str, request_id: str, note: str, invite: str, by: str) -> dict[str, Any]:
+    """Keep the owner's answer to one request, after the request it answers; the last answer is the one read."""
+    asks, _ = _rows(path, world_id)
+    r = next((r for r in asks if r["id"] == request_id), None)
+    if r is None:
+        raise KeyError(request_id)
+    row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "world": world_id, "answer": request_id,
+           "by": by, "note": note, **({"invite": invite} if invite else {})}
+    with Path(path).open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return r

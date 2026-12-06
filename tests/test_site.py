@@ -125,7 +125,7 @@ def test_a_seat_request_is_checked_limited_and_kept_for_the_owner_alone(tmp_path
         assert _call(base + "/seat-request", {**ok, "website": "http://spam"})[0] == 202  # the hidden field: kept nowhere
         assert _call(base + "/seat-request", method="GET")[0] == 405
         status, h, _ = _call(base + "/seat-request", {**ok, "name": "Kit"}, form=True)
-        assert status == 303 and h["location"] == "/#seat"  # a browser without JavaScript goes back to the page
+        assert status == 303 and h["location"].startswith("/seat-request/")  # no JavaScript: on to its status page
         assert _call(base + "/seat-request", {**ok, "name": "Ana"})[0] == 201
         assert _call(base + "/seat-request", {**ok, "name": "Too many"})[0] == 429  # three an hour from one address
         eng.requests_path = tmp_path / "seat-requests.jsonl"
@@ -140,6 +140,64 @@ def test_a_seat_request_is_checked_limited_and_kept_for_the_owner_alone(tmp_path
     finally:
         server.should_exit = True
         t.join(timeout=5)
+
+
+def test_a_seat_request_gets_a_private_status_link_the_owner_answers_with_the_seat(tmp_path):
+    eng, w, i = engine_with_two_rooms()
+    root = tmp_path / "site"
+    root.mkdir()
+    gm, server, t, base = _serve(eng, w, tmp_path)
+    eng.requests_path = tmp_path / "seat-requests.jsonl"
+    try:
+        about = "I keep bees.\n\n\n\nI talk too   much."
+        status, _, body = _call(base + "/seat-request", {"name": "Wen", "contact": "wen@example.com", "about": about})
+        link = json.loads(body)["status"]
+        assert status == 201 and link == "/seat-request/" + json.loads(body)["key"]
+        assert _call(base + "/seat-request", {"name": "Lo", "contact": "lo", "about": "x" * 1501})[0] == 422
+        status, h, body = _call(base + link)
+        mine = json.loads(body)
+        assert status == 200 and mine["state"] == "waiting" and "Wen" not in body.decode()  # nothing they wrote
+        assert h["referrer-policy"] == "no-referrer" and h["cache-control"] == "no-store"
+        assert _call(base + "/seat-request/" + "A" * 24)[0] == 404
+        assert _call(base + "/seat-request/../seat-requests.jsonl")[0] == 404
+
+        row = gm.requests(state="waiting")[0]
+        assert row["about"] == "I keep bees.\n\nI talk too much." and row["link"] is True
+        assert "key" not in row and link.rsplit("/", 1)[1] not in json.dumps(gm.requests())  # the link is theirs alone
+        from embody.ops import Rejected
+        with pytest.raises(Rejected):
+            gm.answer_request(row["id"])  # an answer says something
+        with pytest.raises(Rejected):
+            gm.answer_request("req-nothing", note="hi")
+        gm.patch("Prisoner", {"playable": True})
+        paste = gm.invite("player", entity="Prisoner", label="Wen")["paste"]
+        out = gm.answer_request(row["id"], note="You are the Prisoner, who kept bees.", invite=paste)
+        assert out["ok"] and out["invited"] and "nothing to send" in out["note"]
+        got = json.loads(_call(base + link + ".json")[2])
+        assert got["state"] == "ready" and got["invite"] == paste and got["note"].startswith("You are")
+        listed = gm.requests()[0]
+        assert listed["state"] == "ready" and listed["invited"] and paste not in json.dumps(gm.requests())
+        assert gm.requests(state="waiting") == []
+
+        (root / "seat-request.html").write_text("<p>status</p>", encoding="utf-8")
+        status, h, body = _call(base + link)
+        assert status == 200 and json.loads(body)["state"] == "ready"  # no page folder yet: the JSON itself
+    finally:
+        server.should_exit = True
+        t.join(timeout=5)
+
+    gm2, server2, t2, base2 = _serve(eng, w, tmp_path, site_root=root)
+    try:
+        status, h, body = _call(base2 + link)
+        assert status == 200 and body == b"<p>status</p>" and h["referrer-policy"] == "no-referrer"
+        assert json.loads(_call(base2 + link + ".json")[2])["state"] == "ready"  # the page reads its JSON
+        assert _call(base2 + "/seat-request.html")[2] == b"<p>status</p>"  # the page itself is a plain file
+        gm2.answer_request(row["id"], note="No seats this week.")  # answered again: the last answer stands
+        assert json.loads(_call(base2 + link + ".json")[2])["state"] == "closed"
+        assert gm2.requests(state="closed")[0]["note"] == "No seats this week."
+    finally:
+        server2.should_exit = True
+        t2.join(timeout=5)
 
 
 def test_a_published_day_is_on_the_chronicle_feed_once_in_its_last_telling(tmp_path):

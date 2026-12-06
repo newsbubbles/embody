@@ -134,11 +134,6 @@
     "why": "roles, the ops each role may call, HTTP schemes and link-preview crawler user-agent tokens (protocol names, not language)",
     "sample": "chronicle, chronicle_arc, clear_rule, create_world, define_schema, define_script, fork_world, grant_verb, mirror, publis"
   },
-  "src/embody/grants.py:bf84345ab5": {
-    "kind": "contract",
-    "why": "roles, the ops each role may call, HTTP schemes and link-preview crawler user-agent tokens (protocol names, not language)",
-    "sample": "ask_readers, evict, flaws, grants, hold_seat, invite, link_world, relink, requests, review_script, revoke, set_parts, vo"
-  },
   "src/embody/grants.py:5323012610": {
     "kind": "contract",
     "why": "roles, the ops each role may call, HTTP schemes and link-preview crawler user-agent tokens (protocol names, not language)",
@@ -699,11 +694,6 @@
     "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
     "sample": "always_there, appeared, arrived, built, delivered"
   },
-  "src/embody/ops.py:688473c19d": {
-    "kind": "contract",
-    "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
-    "sample": "act, act_as, act_many, answer, answer_ask, ask_owner, ask_readers, ask_reply, asks_to_owner, away, chmod, chown, chronic"
-  },
   "src/embody/ops.py:5bf6dc2ac2": {
     "kind": "contract",
     "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
@@ -723,11 +713,6 @@
     "kind": "contract",
     "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
     "sample": "ask_owner, ask_reply, asks_to_owner, report_flaw"
-  },
-  "src/embody/ops.py:5e997d1e87": {
-    "kind": "contract",
-    "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
-    "sample": "answer_ask, ask_readers, chronicle, chronicle_arc, create_world, evict, flaws, fork_world, grants, hold_seat, invite, li"
   },
   "src/embody/ops.py:f60e03d0ac": {
     "kind": "contract",
@@ -888,11 +873,6 @@
     "kind": "contract",
     "why": "event kinds the public site leaves out, form fields, HTTP methods",
     "sample": "act_refused, clock, destroyed, embodied, hand, intended, joined, left, linked, opinion, patched, program_refused, relate"
-  },
-  "src/embody/site.py:bc8b150dcc": {
-    "kind": "contract",
-    "why": "event kinds the public site leaves out, form fields, HTTP methods",
-    "sample": "contact, name, why"
   },
   "src/embody/site.py:5fe366e04f": {
     "kind": "contract",
@@ -1397,5 +1377,35 @@
   "src/embody/store.py:eeb206b2a0": {
     "kind": "contract",
     "why": "SQL column types and names, store tables"
+  },
+  "src/embody/grants.py:e1cb5067b2": {
+    "kind": "contract",
+    "why": "roles, the ops each role may call, HTTP schemes and link-preview crawler user-agent tokens (protocol names, not language)",
+    "sample": "answer_request, ask_readers, evict, flaws, grants, hold_seat, invite, link_world, relink, requests, review_script, revok"
+  },
+  "src/embody/ops.py:e185dc83c0": {
+    "kind": "contract",
+    "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
+    "sample": "act, act_as, act_many, answer, answer_ask, answer_request, ask_owner, ask_readers, ask_reply, asks_to_owner, away, chmod"
+  },
+  "src/embody/ops.py:ef5019e9b6": {
+    "kind": "contract",
+    "why": "the engine's own names: ops, roles, layers, guide topics, event kinds the core emits, param, output and meta keys, store tables, refusal fields, identifier and link formats",
+    "sample": "answer_ask, answer_request, ask_readers, chronicle, chronicle_arc, create_world, evict, flaws, fork_world, grants, hold_"
+  },
+  "src/embody/site.py:20c44da6cf": {
+    "kind": "contract",
+    "why": "event kinds the public site leaves out, form fields, HTTP methods",
+    "sample": "about, contact, name, why"
+  },
+  "src/embody/site.py:f8fdf0f932": {
+    "kind": "contract",
+    "why": "the seat-request row's own fields, hashed into an id for a request kept before ids",
+    "sample": "at, contact, name"
+  },
+  "src/embody/site.py:01e071fa61": {
+    "kind": "contract",
+    "why": "the status link's token format (urlsafe base64 letters), not language",
+    "sample": "[A-Za-z0-9_-]{16,64}"
   }
 }

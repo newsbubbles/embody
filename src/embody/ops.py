@@ -1636,16 +1636,52 @@ class Session:
         lim["scripts"] = pre
         return lim, self._limits_note(lim)
 
-    def requests(self, limit: int = 50, offset: int = 0, side: str = "") -> list[dict[str, Any]]:
-        """(owner) Seat requests left on the world's page (/seat-request), newest first: who, how to reach them, which
-        side draws them, why. Kept beside the database, never in the world's log. Filter: `side` (one side the oracle names).
-        Paging: `limit` (1 to 500, default 50) and `offset`."""
+    def requests(self, limit: int = 50, offset: int = 0, side: str = "", state: str = "") -> list[dict[str, Any]]:
+        """(owner) Seat requests left on the world's page (/seat-request), newest first: its id, who, how to reach
+        them, which side draws them, why, what they wrote `about` themselves for their character, and its `state`:
+        waiting, ready (you answered with an invite) or closed (you answered without one), with when and your note.
+        `link` says whether they hold a status link to read your answer_request at. Kept beside the database, never
+        in the world's log. Filters: `side` (one side the oracle names), `state`. Paging: `limit` (1 to 500, default
+        50) and `offset`."""
         from .site import read_requests
         self._tick()
+        state = str(state or "").strip().lower()
+        if state not in ("", "waiting", "ready", "closed"):
+            raise Rejected(f"state is waiting, ready or closed, not {state!r}", hint="state='waiting' for the ones to answer")
         rows = read_requests(self.engine.requests_path, self.world.id, limit=None)
         if side:
             rows = [r for r in rows if r.get("side") == side]
+        if state:
+            rows = [r for r in rows if r["state"] == state]
         return _window(rows, limit, offset)
+
+    def answer_request(self, id: str, note: str = "", invite: str = "") -> dict[str, Any]:
+        """(owner) Answer one seat request: what the asker reads at their private status link. `note` is for them
+        (the character made from what they wrote, who it is, or why there is no seat); `invite` the paste invite()
+        gave for their seat, which the link then shows them, so nobody has to send it. Answering again replaces the
+        answer. requests(state='waiting') lists the ones to answer."""
+        from .site import INVITE_MAX, NOTE_MAX, answer_request as keep
+        self._tick()
+        path = self.engine.requests_path
+        if path is None:
+            raise Rejected("this server keeps no seat requests", hint="a hosted world's door keeps them")
+        note, invite = str(note or "").strip(), str(invite or "").strip()
+        if not note and not invite:
+            raise Rejected("an answer needs a note, an invite or both",
+                           hint="note='who you will be, and how to come in'; invite= the paste invite() gave")
+        if len(note) > NOTE_MAX or len(invite) > INVITE_MAX:
+            raise Rejected(f"a note takes {NOTE_MAX} characters and an invite {INVITE_MAX}",
+                           hint="say it shorter; the invite is the paste invite() gave, as it is")
+        try:
+            r = keep(path, self.world.id, str(id or "").strip(), note, invite, self.name)
+        except KeyError:
+            raise Rejected(f"no seat request {id!r} in this world", hint="requests() lists them with their ids") from None
+        out = {"ok": True, "id": r["id"], "state": "ready" if invite else "closed", "invited": bool(invite)}
+        if r.get("key"):
+            out["note"] = "they read it at their status link; nothing to send"
+        else:
+            out["note"] = f"this request came before status links: send it to {r.get('contact') or 'them'} yourself"
+        return out
 
     def looks(self, entity: str) -> dict[str, Any]:
         """A body's looks for a renderer or an image tool: its base description, its regions (the body plan and any a
@@ -6347,7 +6383,7 @@ INTRODUCE_HOW = {
 
 OPS = [
     "worlds", "use", "create_world", "fork_world", "save", "restore", "join", "leave", "seats", "claim_seat",
-    "invite", "grants", "revoke", "evict", "hold_seat", "requests", "minds", "chronicle", "chronicle_arc",
+    "invite", "grants", "revoke", "evict", "hold_seat", "requests", "answer_request", "minds", "chronicle", "chronicle_arc",
     "publish_chronicle", "perceive", "inspect", "find", "history", "history_count", "act", "act_many", "more", "say", "gesture", "cross", "remember", "intend", "recall", "wait",
     "step", "reclaim", "away",
     "define_schema", "set_glance", "define_script", "schemas", "scripts", "script_source",
@@ -6370,7 +6406,7 @@ LAYERS: dict[str, tuple[str, list[str]]] = {
                      "Nothing in the world sees it.", ["ask_owner", "asks_to_owner", "ask_reply", "report_flaw"]),
     "keeping the world": ("The owner's tools, outside the story: who may come in, what they asked, what is reviewed, "
                           "the record.", [
-        "invite", "set_parts", "link_world", "grants", "revoke", "evict", "hold_seat", "relink", "vouch", "requests", "minds", "flaws",
+        "invite", "set_parts", "link_world", "grants", "revoke", "evict", "hold_seat", "relink", "vouch", "requests", "answer_request", "minds", "flaws",
         "answer_ask",
         "ask_readers", "review", "review_script", "verify", "rules_changed", "chronicle", "chronicle_arc",
         "publish_chronicle", "create_world", "fork_world", "save", "restore"]),

@@ -33,7 +33,7 @@ _NARRATE = {"act_as", "say_as", "minds", "timers", "spawn", "introduce", "patch"
 _AUTHOR = _NARRATE | _WATCH | {"create_world", "fork_world", "save", "restore", "define_schema", "set_glance",
                                "define_script", "set_rule", "clear_rule", "mirror", "chronicle", "chronicle_arc",
                                "publish_chronicle", "review", "rules_changed", "grant_verb", "take_verb"}
-_OWN = _AUTHOR | {"invite", "grants", "revoke", "evict", "hold_seat", "requests", "vouch", "review_script", "flaws", "relink",
+_OWN = _AUTHOR | {"invite", "grants", "revoke", "evict", "hold_seat", "requests", "answer_request", "vouch", "review_script", "flaws", "relink",
                   "ask_readers", "set_parts", "link_world"}
 # The ops that reach the whole world at once, never a builder's: a builder works inside its plot while the world plays.
 _WORLDWIDE = {"minds", "create_world", "fork_world", "save", "restore", "mirror", "chronicle", "chronicle_arc", "link_world",
