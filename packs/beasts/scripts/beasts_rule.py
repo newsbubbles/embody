@@ -162,9 +162,22 @@ def hunger(ctx, beasts, specs):
         sp = specs[b.state.species]
         fed = max(0, int(b.state.fed if b.state.fed is not None else sv(b, sp, "fed_max", 3)) - 1)
         need[b.id] = [fed, int(sv(b, sp, "fed_max", 3))]
-    # the grown first, then the young, the old last: when the land is short it is the old who go
-    order = [b for b in beasts if not old(b, specs) and b.state.stage not in ["young"]]
-    order = order + [b for b in beasts if b.state.stage == "young" and not old(b, specs)] + [b for b in beasts if old(b, specs)]
+    # the grown first, then the young, the old last: when the land is short it is the old who go, and the one at the
+    # back goes without until it starves or leaves, which keeps a herd at what its land carries. A species that
+    # `shares` (or a beast) eats emptiest first instead (the least fed, then the most days hungry), the grown before
+    # the young among those, equals in an order drawn fresh each dawn: a shortfall moves round and kills nobody while
+    # the land feeds most of them, though it leaves them all too thin to breed
+    by = {}
+    keys = []
+    i = 0
+    for b in beasts:
+        by[b.id] = b
+        share = bool(sv(b, specs[b.state.species], "shares", False))
+        keys.append([1 if old(b, specs) else 0, need[b.id][0] if share else 0,
+                     -int(b.state.hungry_days or 0) if share else 0, 1 if b.state.stage == "young" else 0,
+                     ctx.rand.random() if share else 0, i, b.id])
+        i = i + 1
+    order = [by[k[6]] for k in sorted(keys)]
     for rnd in [1, 2]:
         for b in order:
             if b.state.down:
@@ -324,15 +337,37 @@ def yields(ctx, b, sp):
     ctx.emit("beast_yielded", target=b, reach=1, item=it.id)
 
 def rot(ctx, d):
-    # meat a day, carrion two more, then bones
+    # meat a day, carrion two more, then bones. Each day it lies as carrion it feeds the ground it lies on, if its
+    # species (or it) says what: `feeds_ground` {"forage": <a forage tag of the world's>, "regrow": n}, n more of
+    # that row that day, up to its max. Only a row the place has; off unless declared
     for c in ctx.find(type="beast", limit=100000):
         cd = c.state.carcass_day
         if cd is None or not c.state.dead or c.state.food is None:
             continue
         if d - int(cd) >= 3:
             ctx.patch(c, {"food": None, "meals": 0, "description": "Bones, picked clean."})
-        elif d - int(cd) >= 1 and "meat" in tags(c.state.food):
+            continue
+        if d - int(cd) >= 1 and "meat" in tags(c.state.food):
             ctx.patch(c, {"food": ["carrion"]})
+        if d - int(cd) >= 1:
+            feed_ground(ctx, c)
+
+def feed_ground(ctx, c):
+    fg = sv(c, species_of(ctx, c), "feeds_ground", None)
+    p = c.parent
+    if not isinstance(fg, dict) or p is None or not p.state.forage:
+        return
+    tag = fg.get("forage")
+    n = int(fg.get("regrow") or 0)
+    row = p.state.forage.get(tag) if tag else None
+    if row is None or n <= 0:
+        return
+    new = {k: dict(v) for k, v in p.state.forage.items()}
+    mx = int(row.get("max") or 0)
+    left = int(row.get("left") or 0) + n
+    new[tag]["left"] = min(mx, left) if mx else left
+    if new[tag]["left"] != int(row.get("left") or 0):
+        ctx.patch(p, {"forage": new})
 
 def predator(b, sp):
     return bool(sv(b, sp, "preys_on", None)) and not kept(b)

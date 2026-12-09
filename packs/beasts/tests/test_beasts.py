@@ -445,3 +445,37 @@ def test_a_played_goat_grazes_the_herds_forage_once_in_six_hours(wild):
     gm.move("Nan", "Yard")
     with pytest.raises(Rejected, match="nothing grows here that Nan eats"):
         kid.act("graze")
+
+
+def test_a_species_that_shares_spreads_a_shortfall_round_instead_of_starving_one(wild):
+    # a hollow that regrows 2 for 3 beasts of a species that shares: the emptiest eats first each dawn, so the
+    # shortfall moves round and no beast goes hungry two days running (without it the young one is last every dawn)
+    eng, gm = wild
+    gm.patch("thornback", {"shares": True})
+    gm.spawn("place", gm.world.root_id, "Hollow", state={"forage": {"root": {"left": 2, "max": 2, "regrow": 2}}})
+    herd = [beast(gm, "Hollow", "Boar", sex="m", fed=1), beast(gm, "Hollow", "Sow", sex="f", fed=1),
+            beast(gm, "Hollow", "Pup", sex="m", age=3, stage="young", fed=1)]
+    for _ in range(12):
+        dawn(gm)
+        assert all(int(st(gm, b).get("hungry_days") or 0) < 2 for b in herd)
+    assert not any(st(gm, b).get("dead") for b in herd)
+    hungry = {e["target_id"] for e in gm.world.store.query("event", "world_id=? AND kind='beast_hungry'", (gm.world.id,))}
+    assert hungry, "the land is short, so someone goes without"
+
+
+def test_a_carcass_feeds_the_ground_it_rots_on_only_when_its_species_says_what(wild):
+    eng, gm = wild
+    root = gm.world.root_id
+    for name in ("Scree", "Flat"):
+        gm.spawn("place", root, name, state={"forage": {"graze": {"left": 0, "max": 3, "regrow": 0}}})
+    gm.spawn("species", root, "ibex", state=dict(GOAT, feeds_ground={"forage": "graze", "regrow": 2}))
+    gm.spawn("beast", "Scree", "Old ibex", state={"species": "ibex", "sex": "f", "age": 5, "stage": "adult",
+                                             "fed": 0, "hungry_days": 1})
+    gm.spawn("beast", "Flat", "Old nanny", state={"species": "goat", "sex": "f", "age": 5, "stage": "adult",
+                                            "fed": 0, "hungry_days": 1})
+    left = []
+    for _ in range(4):
+        dawn(gm)
+        left.append((st(gm, "Scree")["forage"]["graze"]["left"], st(gm, "Flat")["forage"]["graze"]["left"]))
+    # died the first dawn; two days as carrion give 2 each, up to the row's max; bones give nothing; a goat says nothing
+    assert st(gm, "Old ibex")["dead"] and left == [(0, 0), (2, 0), (3, 0), (3, 0)], left

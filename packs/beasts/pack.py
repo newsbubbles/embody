@@ -40,7 +40,11 @@ the days.
 Diet and hunger. A place's `forage` is {tag: {"left": n, "max": m, "regrow": r}}: each day `regrow` comes back up to
 `max`, and that is what the land carries. Each day every beast is a meal shorter; then the beasts in a place eat its
 forage of their diet, a meal each first so it is shared (the grown, then the young, the old last), then what else they
-are short. At 0 a beast is `hungry` (`beast_hungry`): a wild one walks one way over toward the most it eats (with
+are short. When the land grows less than they need, the one at the back goes without until it starves or wanders,
+and the herd stays at what the land carries. `shares` (true, on the species or the beast) has them eat emptiest first
+(the least fed, then the most days hungry; equals in an order drawn fresh each dawn): the shortfall moves round and
+nobody starves while the land feeds most of them, but none is fed enough to breed, and herds die out more often
+(over twelve seeded herds, four against none). A beast that is `down` does not eat until it is up (rest gets it up at 2: beast_rest). At 0 a beast is `hungry` (`beast_hungry`): a wild one walks one way over toward the most it eats (with
 nothing near, a way toward its `home`) and dies at `starve_days`. A wild grazer that is not hungry and stands away from
 home walks back a way a day when home has more of what it eats than where it stands; hunters keep to where they hunt. A food item has `food` (a tag or a list) and `feeds` (meals); `portions` uses it more than once, a
 stack goes one at a time. `feed` from your hand gives the meals, up to full (a full beast still takes it from a hand,
@@ -68,7 +72,10 @@ age 0, wild or kept as she is, following her owner.
 Carnivores and hunting. A species with `preys_on` (species ids) hunts; it eats `meat` and `carrion`, which only the
 dead give. A dead beast is a carcass where it lies: `meals` (its species' `carcass`, default its max_hp) of meat
 and carrion, carrion only after a day, bones after three; beasts whose diet matches eat it at the day, and people cut
-a meal off with `butcher` to carry (the way to keep a tamed hunter fed: the dearest beast to keep). A `killed` beast
+a meal off with `butcher` to carry (the way to keep a tamed hunter fed: the dearest beast to keep). A carcass gives
+the ground nothing back unless its species (or the beast) says what: `feeds_ground` {"forage": <a forage tag of the
+world's>, "regrow": n} adds n to that row of the place it lies in, up to its max, on each day it lies as carrion (two,
+by default). Only a row the place already has. A `killed` beast
 becomes a carcass too. Once a night (the kinds `install_rules` names as `night`; with none, at the start of the day),
 each wild pack (its species in one place) with a member at fed below `hunts_below` (default 1: the hungry) hunts the
 weakest prey within reach: its place, its home and the places next to its home, one place further after `range_after`
