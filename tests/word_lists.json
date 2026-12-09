@@ -204,11 +204,6 @@
     "why": "layout keys, compass points and frame fields the engine defines",
     "sample": "aligned_with, bounds, geo, north, note, units, up"
   },
-  "src/embody/layout.py:321a3d5c8d": {
-    "kind": "contract",
-    "why": "layout keys, compass points and frame fields the engine defines",
-    "sample": "at, ceiling, floor, footprint, heading, landmarks, mesh, note, radius, roam, size, solid, terrain"
-  },
   "src/embody/layout.py:3c7d84441b": {
     "kind": "contract",
     "why": "layout keys, compass points and frame fields the engine defines",
@@ -1407,5 +1402,50 @@
     "kind": "contract",
     "why": "the status link's token format (urlsafe base64 letters), not language",
     "sample": "[A-Za-z0-9_-]{16,64}"
+  },
+  "src/embody/layout.py:3a50c2019e": {
+    "kind": "contract",
+    "why": "layout keys the engine defines, orient, motion and hold among them",
+    "sample": "at, ceiling, floor, footprint, heading, hold, landmarks, mesh, motion, note, orient, radius, roam, size, solid, terrain"
+  },
+  "src/embody/layout.py:4a7988f329": {
+    "kind": "contract",
+    "why": "a route motion needs its own until key",
+    "sample": "'until' in out"
+  },
+  "src/embody/layout.py:5ed3c04253": {
+    "kind": "contract",
+    "why": "a tipped box's height comes from its corners unless floor or ceiling is set",
+    "sample": "'ceiling' in lay"
+  },
+  "src/embody/layout.py:7b168a9755": {
+    "kind": "contract",
+    "why": "a heading write keeps the tilt unless the write sets orient itself",
+    "sample": "'orient' in new"
+  },
+  "src/embody/layout.py:7bcea0f986": {
+    "kind": "contract",
+    "why": "a route motion refuses the kinematic motion keys, an engine contract",
+    "sample": "acc, at, spin, vel"
+  },
+  "src/embody/layout.py:c30728571c": {
+    "kind": "contract",
+    "why": "the optional kinematic motion keys, an engine contract",
+    "sample": "acc, spin"
+  },
+  "src/embody/layout.py:d54317546d": {
+    "kind": "contract",
+    "why": "the hold pose's keys, an engine contract",
+    "sample": "at, on, orient"
+  },
+  "src/embody/ops.py:fb8135b204": {
+    "kind": "contract",
+    "why": "a placement that sets or clears its motion key",
+    "sample": "'motion' in new"
+  },
+  "src/embody/layout.py:1aa824aee1": {
+    "kind": "contract",
+    "why": "the engine's own names for how finely a read tells a spot, a share of the thing's size",
+    "sample": "coarse, fine, middle"
   }
 }

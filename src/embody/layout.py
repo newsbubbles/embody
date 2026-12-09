@@ -13,9 +13,11 @@ from typing import Any
 from .world import Rejected
 
 FRAME_KEYS = {"units", "up", "north", "bounds", "geo", "note", "aligned_with"}
-LAYOUT_KEYS = {"at", "heading", "radius", "size", "footprint", "floor", "ceiling", "mesh", "note", "landmarks", "solid",
-               "terrain", "roam"}
+LAYOUT_KEYS = {"at", "heading", "orient", "radius", "size", "footprint", "floor", "ceiling", "mesh", "note", "landmarks",
+               "solid", "terrain", "roam", "motion", "hold"}
 ROAM_KEYS = {"r", "every", "pace", "t0"}
+MOTION_KEYS = {"t0", "at", "vel", "acc", "orient", "spin", "until", "route"}
+HOLD_KEYS = {"at", "orient", "on"}
 TERRAIN_KEYS = {"origin", "cell_m", "cols", "rows", "z", "version", "source"}
 TERRAIN_MAX_CELLS = 16384  # 64 x 256: a ridge at 20 m cells, a valley at 50
 COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
@@ -72,6 +74,9 @@ def check_layout(lay: dict[str, Any]) -> dict[str, Any]:
         out["at"] = at if len(at) == 3 else at + [0.0]
     if lay.get("heading") is not None:
         out["heading"] = _num(lay["heading"], "heading") % 360.0
+    if lay.get("orient") is not None:
+        out["orient"] = check_quat(lay["orient"], "orient")
+        out["heading"] = heading_of_quat(out["orient"])  # heading is the orientation's yaw, always
     shapes = [k for k in ("radius", "size", "footprint") if lay.get(k) is not None]
     if len(shapes) > 1:
         raise Rejected(f"one extent per layout, got {shapes}", hint="radius (a circle), size (a box) or footprint (a polygon)")
@@ -111,6 +116,10 @@ def check_layout(lay: dict[str, Any]) -> dict[str, Any]:
         out["roam"] = {k: _num(v, f"roam {k}") for k, v in rm.items()}
         if out["roam"].get("r", 2) < 0 or out["roam"].get("every", 60) <= 0 or out["roam"].get("pace", 0.9) < 0:
             raise Rejected("roam's r and pace are at least zero, and every is above zero")
+    if lay.get("motion") is not None:
+        out["motion"] = check_motion(lay["motion"])
+    if lay.get("hold") is not None:
+        out["hold"] = check_hold(lay["hold"])
     for k in ("mesh", "note"):
         if lay.get(k) is not None:
             if not isinstance(lay[k], str):
@@ -122,6 +131,189 @@ def check_layout(lay: dict[str, Any]) -> dict[str, Any]:
     if lay.get("terrain") is not None:
         out["terrain"] = check_terrain(lay["terrain"], out)
     return out
+
+
+def check_quat(q: Any, what: str) -> list[float]:
+    """A rotation as a unit quaternion [x, y, z, w] in the world frame (z up, y north), normalised."""
+    v = _vec(q, what, 4, 4)
+    n = math.sqrt(sum(c * c for c in v))
+    if n < 1e-9:
+        raise Rejected(f"{what} is a quaternion [x, y, z, w] of non-zero length",
+                       hint="[0, 0, 0, 1] stands upright, facing north")
+    return canon([c / n for c in v])
+
+
+def canon(q: list[float]) -> list[float]:
+    """One spelling per rotation: q and -q turn a thing the same way, so the one with w at or above zero is kept."""
+    return [-c for c in q] if q[3] < 0 or (q[3] == 0 and next((c for c in q[:3] if c), 0) < 0) else list(q)
+
+
+def check_motion(m: Any) -> dict[str, Any]:
+    """A motion segment: {t0, at, vel, acc?, orient?, spin?, until?} (from `at` at world time t0, at velocity `vel`
+    m/s, speeding up by `acc` m/s2, turning at `spin` rad/s about a world axis from `orient`, until world time `until`),
+    or the route form {t0, until, route: [[x, y, z], ...]} (along the route at an even pace, arriving at `until`)."""
+    if not isinstance(m, dict) or set(m) - MOTION_KEYS:
+        raise Rejected(f"motion is {{t0, at, vel, acc?, orient?, spin?, until?}} or {{t0, until, route}}, got {m!r}",
+                       hint='{"vel": [0, 2, 0], "until": 3}: from where it is now, 2 m/s north, for 3 seconds')
+    out: dict[str, Any] = {"t0": _num(m.get("t0"), "motion t0")}
+    if m.get("until") is not None:
+        out["until"] = _num(m["until"], "motion until")
+        if out["until"] < out["t0"]:
+            raise Rejected("motion until comes after its t0")
+    if m.get("route") is not None:
+        if any(m.get(k) is not None for k in ("at", "vel", "acc", "spin")) or "until" not in out:
+            raise Rejected("a route motion is {t0, until, route}: it arrives at the route's end at until")
+        route = [_vec(p, "route point", 2, 3) for p in m["route"]] if isinstance(m["route"], (list, tuple)) else []
+        if len(route) < 2:
+            raise Rejected("a motion route is two or more points")
+        out["route"] = [p if len(p) == 3 else p + [0.0] for p in route]
+    else:
+        at = _vec(m.get("at"), "motion at", 2, 3)
+        out["at"] = at if len(at) == 3 else at + [0.0]
+        out["vel"] = _vec(m["vel"], "motion vel", 3, 3) if m.get("vel") is not None else [0.0, 0.0, 0.0]
+        for k in ("acc", "spin"):
+            if m.get(k) is not None:
+                out[k] = _vec(m[k], f"motion {k}", 3, 3)
+    if m.get("orient") is not None:
+        out["orient"] = check_quat(m["orient"], "motion orient")
+    return out
+
+
+def check_hold(h: Any) -> dict[str, Any]:
+    """A held thing's pose in its holder's own frame: {at: [x, y, z] from the holder's spot, turned with it; orient: a
+    quaternion relative to the holder's; on: the holder it was set on (the engine fills it in)}."""
+    if not isinstance(h, dict) or set(h) - HOLD_KEYS:
+        raise Rejected(f"hold is {{at: [x, y, z], orient?: [x, y, z, w]}} in the holder's frame, got {h!r}",
+                       hint='{"at": [0.3, 0.4, 1.1]}: right of, ahead of and above the spot of whoever holds it')
+    out: dict[str, Any] = {}
+    if h.get("at") is not None:
+        at = _vec(h["at"], "hold at", 2, 3)
+        out["at"] = at if len(at) == 3 else at + [0.0]
+    if h.get("orient") is not None:
+        out["orient"] = check_quat(h["orient"], "hold orient")
+    if h.get("on") is not None:
+        if not isinstance(h["on"], str):
+            raise Rejected("hold on is the holder's id")
+        out["on"] = h["on"]
+    return out
+
+
+# ---- rotation: quaternions [x, y, z, w]; heading turns clockwise from north, so it is a turn of -heading about z ----
+
+IDENTITY = [0.0, 0.0, 0.0, 1.0]
+
+
+def quat_mul(a: list[float], b: list[float]) -> list[float]:
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz]
+
+
+def quat_conj(q: list[float]) -> list[float]:
+    return [-q[0], -q[1], -q[2], q[3]]
+
+
+def rotate(q: list[float], v: list[float]) -> list[float]:
+    """Vector v turned by q."""
+    return quat_mul(quat_mul(q, [v[0], v[1], v[2], 0.0]), quat_conj(q))[:3]
+
+
+def yaw_quat(heading: float) -> list[float]:
+    a = -math.radians(float(heading)) / 2.0
+    return [0.0, 0.0, math.sin(a), math.cos(a)]
+
+
+def heading_of_quat(q: list[float]) -> float:
+    """The compass heading a rotation faces: where its forward (local +y) points on the ground. Facing straight up or
+    down, the way its top (local +z) leans says it instead."""
+    f = rotate(q, [0.0, 1.0, 0.0])
+    if math.hypot(f[0], f[1]) < 1e-6:
+        u = rotate(q, [0.0, 0.0, 1.0])
+        f = [-u[0], -u[1]] if f[2] > 0 else u[:2]
+    return round(math.degrees(math.atan2(f[0], f[1])) % 360.0, 6) % 360.0
+
+
+def with_yaw(q: list[float], heading: float) -> list[float]:
+    """q turned to face `heading`, keeping its tilt."""
+    tilt = quat_mul(quat_conj(yaw_quat(heading_of_quat(q))), q)
+    return quat_mul(yaw_quat(heading), tilt)
+
+
+def spin_quat(spin: list[float], dt: float) -> list[float]:
+    """The turn made in dt seconds at angular velocity `spin` (rad/s about a world axis)."""
+    w = math.sqrt(sum(c * c for c in spin))
+    if w < 1e-12 or dt <= 0:
+        return list(IDENTITY)
+    s = math.sin(w * dt / 2.0) / w
+    return [spin[0] * s, spin[1] * s, spin[2] * s, math.cos(w * dt / 2.0)]
+
+
+def route_point(pts: list[list[float]], f: float) -> list[float]:
+    """The point a share f (0 to 1) of the way along a route, measured on the ground (in 3D when the route runs straight
+    up or down)."""
+    segs = [math.dist(a[:2], b[:2]) for a, b in zip(pts, pts[1:])]
+    if sum(segs) <= 0:
+        segs = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    goal, run = f * sum(segs), 0.0
+    for (a, b), d in zip(zip(pts, pts[1:]), segs):
+        if d > 0 and run + d >= goal:
+            k = (goal - run) / d
+            return [a[i] + (b[i] - a[i]) * k for i in range(3)]
+        run += d
+    return list(pts[-1])
+
+
+def motion_pose(m: dict[str, Any], t: float,
+                base: list[float] | None = None) -> tuple[list[float], list[float] | None]:
+    """Where a motion segment has its thing at world time t, and its orientation (`base` when the segment says nothing
+    of turning). Before t0 it is at its start; after until it rests where until left it."""
+    t0 = float(m["t0"])
+    dt = max(0.0, float(t) - t0)
+    if m.get("until") is not None:
+        dt = min(dt, float(m["until"]) - t0)
+    if m.get("route"):
+        span = float(m["until"]) - t0
+        at = route_point(m["route"], 1.0 if span <= 0 else dt / span)
+    else:
+        a = m.get("acc") or [0.0, 0.0, 0.0]
+        at = [m["at"][i] + m["vel"][i] * dt + 0.5 * a[i] * dt * dt for i in range(3)]
+    q = m.get("orient") or base
+    if m.get("spin"):
+        q = quat_mul(spin_quat(m["spin"], dt), q or IDENTITY)
+    return at, q
+
+
+GRAINS = {"coarse": 0.1, "middle": 0.01, "fine": 0.001}  # a share of the thing's own size
+
+
+def step_for(extent: float | None, share: float = GRAINS["fine"]) -> float | None:
+    """How finely a thing's spot is told: a share of its own size (fine is a thousandth: a 1 km field to the metre, a
+    crate to the millimetre), down to the power of ten at or below it. No floor and no ceiling in any unit: the
+    thing's size alone sets it. None (exact) when there is no size to go by."""
+    if not extent or extent <= 0:
+        return None
+    return 10.0 ** math.floor(math.log10(extent * share) + 1e-9)
+
+
+def extent_of(lay: dict[str, Any]) -> float | None:
+    """A layout's largest span on any side, or None when it has no extent."""
+    if lay.get("radius"):
+        return 2.0 * lay["radius"]
+    if lay.get("size"):
+        return max(lay["size"])
+    if lay.get("footprint"):
+        xs, ys = [p[0] for p in lay["footprint"]], [p[1] for p in lay["footprint"]]
+        return max(max(xs) - min(xs), max(ys) - min(ys))
+    return None
+
+
+def snap(x: float, step: float | None) -> float:
+    """x to the nearest step (0 or None: exact)."""
+    if not step:
+        return float(x)
+    places = max(0, math.ceil(-math.log10(step) - 1e-9))
+    return round(round(float(x) / step) * step, places)
 
 
 def check_terrain(t: Any, lay: dict[str, Any]) -> dict[str, Any]:
@@ -227,6 +419,8 @@ def merge(old: dict[str, Any] | None, new: dict[str, Any], replace: bool = False
     if any(new.get(k) is not None for k in ("radius", "size", "footprint")):
         for k in ("radius", "size", "footprint"):
             base.pop(k, None)
+    if new.get("heading") is not None and "orient" not in new and base.get("orient"):
+        base["orient"] = with_yaw(base["orient"], _num(new["heading"], "heading"))  # a turn keeps any tilt
     for k, v in new.items():
         if v is None:
             base.pop(k, None)
@@ -283,6 +477,8 @@ def outline(lay: dict[str, Any], sides: int = 24) -> list[list[float]] | None:
         r = lay["radius"]
         return [[at[0] + r * math.sin(2 * math.pi * i / sides), at[1] + r * math.cos(2 * math.pi * i / sides)]
                 for i in range(sides)]
+    if lay.get("size") and lay.get("orient"):
+        return _hull([[at[0] + c[0], at[1] + c[1]] for c in _box_corners(lay)])
     if lay.get("size"):
         w, d = lay["size"][0] / 2.0, lay["size"][1] / 2.0
         h = math.radians(lay.get("heading", 0.0))
@@ -294,9 +490,37 @@ def outline(lay: dict[str, Any], sides: int = 24) -> list[list[float]] | None:
     return None
 
 
+def _box_corners(lay: dict[str, Any]) -> list[list[float]]:
+    """A sized box's eight corners turned by its orient, from its spot (the middle of its base)."""
+    sz = lay["size"]
+    w, d, h = sz[0] / 2.0, sz[1] / 2.0, (sz[2] if len(sz) > 2 else 0.0)
+    return [rotate(lay["orient"], [x, y, z]) for x in (-w, w) for y in (-d, d) for z in (0.0, h)]
+
+
+def _hull(pts: list[list[float]]) -> list[list[float]]:
+    """The convex hull of points on the ground, counter-clockwise (monotone chain)."""
+    p = sorted({(round(x, 9), round(y, 9)) for x, y in pts})
+    if len(p) < 3:
+        return [list(q) for q in p]
+
+    def half(seq: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        h: list[tuple[float, float]] = []
+        for q in seq:
+            while len(h) >= 2 and (h[-1][0] - h[-2][0]) * (q[1] - h[-2][1]) - (h[-1][1] - h[-2][1]) * (q[0] - h[-2][0]) <= 0:
+                h.pop()
+            h.append(q)
+        return h
+
+    lo, hi = half(p), half(p[::-1])
+    return [list(q) for q in lo[:-1] + hi[:-1]]
+
+
 def z_range(lay: dict[str, Any]) -> tuple[float, float] | None:
     """The extent's floor and ceiling, when it has any height."""
     at = lay.get("at") or [0.0, 0.0, 0.0]
+    if lay.get("orient") and lay.get("size") and len(lay["size"]) == 3 and "floor" not in lay and "ceiling" not in lay:
+        zs = [at[2] + c[2] for c in _box_corners(lay)]  # a tipped box reaches from its lowest corner to its highest
+        return (min(zs), max(zs))
     lo = lay.get("floor", at[2])
     hi = lay.get("ceiling")
     if hi is None and lay.get("size") and len(lay["size"]) == 3:

@@ -1055,7 +1055,10 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
         says how the story moves; a layout says where things are, and neither bends the other. placements:
         [{entity, at: [x, y, z], heading (degrees from north), one extent: radius | size [w, d, h] | footprint
         [[x, y], ...], floor, ceiling, mesh (a reference for clients), note, solid (false: others may stand in its
-        extent), landmarks {name: {at, radius}} (a place's named spots; None deletes one), terrain {origin: the
+        extent), orient (a quaternion [x, y, z, w] for a tipped or rolled thing; heading is its yaw), motion {at?, vel,
+        acc?, orient?, spin?, until?, t0?} or {route, until, t0?} (moves by the world's clock with nothing written
+        until it settles at `until` or is let go with motion None: one `settled` event), hold {at, orient?} (a pose
+        in the frame of whoever holds it, turning with them), landmarks {name: {at, radius}} (a place's named spots; None deletes one), terrain {origin: the
         grid's south-west corner [x, y], cell_m, cols, rows, z: rows*cols absolute heights row by row from the south,
         version, source} (a place's ground, at most 16384 heights, inside its extent)}]; at may be a landmark's
         name or the name of something beside it in the same container. paths: [{a, b, route: [[x, y, z], ...],
@@ -1069,12 +1072,14 @@ def build_server(session: Session, db: Path, engine: Engine | None = None, http_
     @tool()
     @_wrap
     def map(under: str | None = None, depth: int = 1, sketch: bool = True, width: int = 64,
-            terrain: bool = False) -> dict[str, Any]:
+            terrain: bool = False, precision: float | str | None = None) -> dict[str, Any]:
         """(author, narrator, observer) The layout of a subtree, level by level: every entity under `under` (default
         the world) to `depth` levels with its position (own or inherited) and extent, the paths between the places
         with their lengths and bearings, what is not laid out yet, warnings, and a top-down text sketch (north up).
-        A place's terrain (a height grid) shows as a summary; terrain=true adds its heights."""
-        return s.map(under=under, depth=depth, sketch=sketch, width=width, terrain=terrain)
+        A place's terrain (a height grid) shows as a summary; terrain=true adds its heights. Each spot is told to a
+        share of the thing's own size: "fine" (default) a thousandth, "middle" a hundredth, "coarse" a tenth; a number
+        is one step for every row, 0 exact."""
+        return s.map(under=under, depth=depth, sketch=sketch, width=width, terrain=terrain, precision=precision)
 
     @tool()
     @_wrap

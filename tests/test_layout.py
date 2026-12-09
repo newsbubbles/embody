@@ -88,7 +88,7 @@ def test_perceive_with_layout_gives_bearings_to_what_is_here_and_to_each_exit():
     lay = b["layout"]
     assert lay["you"] == [0, 0, 0] and lay["here"]["size"] == [4.0, 6.0, 3.0]
     key = next(x for x in lay["present"] if x["name"] == "Rusty key")
-    assert key["distance"] == 1.4 and key["bearing"] == "NE"
+    assert key["distance"] == 1.414 and key["bearing"] == "NE"  # a thousandth of the cell it is in
     hall = next(x for x in lay["exits"] if x["name"] == "Hall")
     assert hall["bearing"] == "N" and hall["straight"] == 20.0 and hall["length"] == 9.0
     with pytest.raises(Rejected):

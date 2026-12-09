@@ -2666,8 +2666,9 @@ class Session:
             if at is None:
                 return None
             b = geo.bearing(mine, at)
-            return {"at": [round(x, 1) for x in at], "distance": round(geo.ground(mine, at), 1), "bearing": b[1],
-                    "degrees": b[0], "dz": round(at[2] - mine[2], 1)}
+            st = posn.step_of(w, eid)  # a ring on the table to the millimetre, the far wall to the tenth
+            return {"at": [geo.snap(x, st) for x in at], "distance": geo.snap(geo.ground(mine, at), st), "bearing": b[1],
+                    "degrees": b[0], "dz": geo.snap(at[2] - mine[2], st)}
 
         out["present"] = [{"id": c["id"], "name": c["name"], **r,
                            **{k: v for k, v in lay.items() if k in ("radius", "size", "footprint", "heading")}}
@@ -2686,10 +2687,29 @@ class Session:
         out["exits"] = exits
         return out
 
+    def _motion_from(self, eid: str, m: dict[str, Any]) -> dict[str, Any]:
+        """A motion as written, filled in: t0 is now unless given, `at` is where the thing is at t0 (its spot now) unless
+        given, and an [x, y] start keeps the height it has."""
+        w = self.world
+        m = dict(m)
+        if m.get("t0") is None:
+            m["t0"] = w.t
+        if m.get("route") is None:
+            here = posn.resolve(w, eid)["at"]
+            if m.get("at") is None:
+                if here is None:
+                    raise Rejected(f"{w.need(eid)['name']} has no spot to move from",
+                                   hint="give the motion its start: motion={\"at\": [x, y, z], \"vel\": [...]}")
+                m["at"] = list(here)
+            elif isinstance(m["at"], (list, tuple)) and len(m["at"]) == 2:
+                m["at"] = [*m["at"], here[2] if here else 0.0]
+        return m
+
     def layout(self, placements: list[dict[str, Any]] | None = None, paths: list[dict[str, Any]] | None = None,
                frame: dict[str, Any] | None = None, replace: bool = False) -> dict[str, Any]:
-        """Lay out many entities at once in the world's one frame: placements [{entity, at, heading, radius | size |
-        footprint, floor, ceiling, mesh, note}], paths [{a, b, route, length}] on the connects_to edges between places,
+        """Lay out many entities at once in the world's one frame: placements [{entity, at, heading, orient, radius |
+        size | footprint, floor, ceiling, mesh, note, motion, hold}], paths [{a, b, route, length}] on the connects_to
+        edges between places,
         and the root's frame. Keys merge over what is there (None deletes one; replace=true sets each layout whole).
         Every shape is checked; what only looks wrong comes back as warnings."""
         self._need(AUTHOR)
@@ -2701,11 +2721,24 @@ class Session:
         if not self._frame() and (placements or paths):
             w.patch(w.root_id, {"frame": dict(geo.DEFAULT_FRAME)}, actor=self._actor_or_none(), replace=True)
         checked: dict[str, dict] = {}  # two placements for one entity merge in order, the second over the first
+        moved: set[str] = set()  # whose motion this pass set or ended: their settle timer is set again
         for p in placements or []:
             if not isinstance(p, dict) or not p.get("entity"):
                 raise Rejected("each placement names its entity", hint='{"entity": "The Hall", "at": [0, 0, 0], "radius": 40}')
             eid = self._resolve(p["entity"])
             new = {k: v for k, v in p.items() if k not in ("entity", "frame")}
+            if "motion" in new:
+                moved.add(eid)
+                if new["motion"] is None and new.get("at") is None and eid not in checked:
+                    w.settle_motion(eid, "released", self._actor_or_none())  # let go: it rests where it is now
+                    new.pop("motion")
+                    touched.append(eid)
+                    if not new:
+                        continue
+                elif isinstance(new["motion"], dict):
+                    new["motion"] = self._motion_from(eid, new["motion"])
+            if isinstance(new.get("hold"), dict):
+                new["hold"] = {**new["hold"], "on": w.need(eid)["parent_id"]}  # lapses once it is put down or passed on
             if "frame" in p:
                 if not posn.is_tier(w, w.need(eid)):
                     raise Rejected(f"{w.need(eid)['name']} is not a tier, so it cannot carry a frame",
@@ -2727,6 +2760,8 @@ class Session:
         for eid, lay in checked.items():
             w.patch(eid, {"layout": lay}, actor=self._actor_or_none(), replace=True)
             touched.append(eid)
+        for eid in moved:
+            w.schedule_settle(eid)
         for pth in paths or []:
             if not isinstance(pth, dict) or not pth.get("a") or not pth.get("b"):
                 raise Rejected("each path names its two places", hint='{"a": "The Hall", "b": "The Yard", "route": [[0, 0], [0, 60]]}')
@@ -2759,14 +2794,22 @@ class Session:
                 "warnings": self._layout_warnings(sorted(set(touched)))}
 
     def map(self, under: str | None = None, depth: int = 1, sketch: bool = True, width: int = 64,
-            terrain: bool = False) -> dict[str, Any]:
+            terrain: bool = False, precision: float | str | None = None) -> dict[str, Any]:
         """The layout of a subtree: the frame, every entity under `under` (default the root) to `depth` levels with its
         position (its own, or inherited from its container) and extent, the paths between the places, what is not
         laid out yet, warnings, and a top-down text sketch (north up). Read it level by level as you lay a world out.
         A place's terrain shows as its summary (origin, cell_m, cols, rows, z_min, z_max); terrain=true gives the
-        heights too."""
+        heights too. Each spot is told to a share of the thing's own size (positions.step_of): `fine` by default, a
+        thousandth (a 1 km field to the metre, a crate to the millimetre); precision="middle" a hundredth, "coarse" a
+        tenth; a number is one step for every row, 0 exact. A moving thing's row carries its `motion` (one form for a
+        motion segment and a walk), a turned or held one its `orient`."""
         self._tick()
         w = self.world
+        share = geo.GRAINS.get(precision, geo.GRAINS["fine"]) if precision is None or isinstance(precision, str) else None
+        if (isinstance(precision, str) and precision not in geo.GRAINS) or isinstance(precision, bool) or (
+                share is None and not (isinstance(precision, (int, float)) and 0 <= float(precision) <= 1e9)):
+            raise Rejected(f"precision is {', '.join(geo.GRAINS)} (a share of each thing's size), a step in the frame's "
+                           f"units, or 0 for exact", hint='precision="coarse" for a quick look at a big place')
         top = self._resolve(under) if under else self.limits["under"] if self._reader() else w.root_id
         depth = max(1, min(int(depth), 6))
         rows, frontier = [], [(top, 0)]
@@ -2782,10 +2825,15 @@ class Session:
         for c, d in rows:
             lay = self._own_layout(c["id"])
             at = self._world_at(c["id"])
-            moving = posn.along_at(w, lay) is not None  # on its way (a vehicle on a leg): a spot of its own all the same
+            moving = posn.along_at(w, lay) is not None or isinstance(lay.get("motion"), dict)  # on its way: a spot of its own
+            step = posn.step_of(w, c["id"], share) if share is not None else float(precision)
             row = {"id": c["id"], "name": c["name"], "type": c["type"], "parent": c["parent_id"], "level": d,
-                   "own": bool(lay.get("at")) or moving, "at": [round(x, 1) for x in at] if at else None,
+                   "own": bool(lay.get("at")) or moving, "at": [geo.snap(x, step) for x in at] if at else None,
                    **self._how_placed(c["id"])}
+            if (mo := posn.as_motion(lay)) is not None:
+                row["motion"] = mo
+            if (lay.get("orient") or lay.get("hold") or lay.get("motion")) and (q := posn.orient_of(w, c["id"])):
+                row["orient"] = [round(v, 6) for v in geo.canon(q)]
             if at and (spot := posn.spot_words(w, (posn._places_up(w, c["parent_id"]) or [None])[0], at)):
                 row["spot"] = spot
             if lay:

@@ -839,6 +839,14 @@ function alongAt(al, t) {   // where a thing on its way stands at world time t (
   }
   return { at: [pts[pts.length - 1][0], pts[pts.length - 1][1]], i: seg.length - 1 };
 }
+function motionAt(m, t) {   // where a motion segment has its thing at world time t (layout.motion_pose), or null
+  if (!m || !isFinite(Number(m.t0))) return null;
+  if (Array.isArray(m.route)) { const on = alongAt({ route: m.route, t0: m.t0, t1: m.until, stop: m.until }, t); return on ? on.at : null; }
+  if (!Array.isArray(m.at)) return null;
+  let dt = Math.max(0, t - Number(m.t0)); if (m.until != null) dt = Math.min(dt, Number(m.until) - Number(m.t0));
+  const v = m.vel || [0, 0, 0], a = m.acc || [0, 0, 0];
+  return [0, 1].map(i => m.at[i] + v[i] * dt + 0.5 * a[i] * dt * dt);
+}
 function roamUnit(key) {   // positions._roam_unit: FNV-1a, 32 bits, to [0, 1)
   let h = 0x811c9dc5; const b = new TextEncoder().encode(key);
   for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193) >>> 0;
@@ -859,9 +867,10 @@ function worldAt(id, g = 0) {   // [x, y, own]: its own place in the frame, a gr
   if (atMemo.has(id)) return atMemo.get(id);
   const e = ent(id); let r = null;
   if (e && g < 64) {
-    const lay = (e.state || {}).layout || {}, on = alongAt(lay.along, viewT());
-    const ro = on ? null : roamAt(e, lay, viewT());
-    if (on) r = [on.at[0], on.at[1], true];   // on its way: worked out from the clock, as the engine does
+    const lay = (e.state || {}).layout || {}, mo = motionAt(lay.motion, viewT()), on = mo ? null : alongAt(lay.along, viewT());
+    const ro = mo || on ? null : roamAt(e, lay, viewT());
+    if (mo) r = [mo[0], mo[1], true];   // moving by a motion segment: worked out from the clock
+    else if (on) r = [on.at[0], on.at[1], true];   // on its way: worked out from the clock, as the engine does
     else if (ro) r = [ro[0], ro[1], true];    // roaming about its spot, the same way
     else if (lay.at) r = [lay.at[0], lay.at[1], true];
     else if (e.pos && e.parent) {

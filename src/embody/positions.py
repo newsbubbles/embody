@@ -125,14 +125,78 @@ def along_at(w: "World", lay: Any) -> list[float] | None:
         return None
     now = min(w.t, stop) if stop is not None else w.t
     f = 1.0 if t1 <= t0 else min(1.0, max(0.0, (now - t0) / (t1 - t0)))
-    segs = [math.dist(a[:2], b[:2]) for a, b in zip(pts, pts[1:])]
-    goal, run = f * sum(segs), 0.0
-    for (a, b), d in zip(zip(pts, pts[1:]), segs):
-        if d > 0 and run + d >= goal:
-            k = (goal - run) / d
-            return [round(a[i] + (b[i] - a[i]) * k, 2) for i in range(3)]
-        run += d
-    return [round(c, 2) for c in pts[-1]]
+    return [round(c, 2) for c in geo.route_point(pts, f)]
+
+
+def as_motion(lay: Any) -> dict[str, Any] | None:
+    """A thing's movement as one motion segment, whichever way it was written: its `motion`, or a walk or a leg
+    (`along`, as the route form {t0, until, route}). A stopped walk is no motion. None when it is not moving, so a
+    client reads one form for everything that moves."""
+    if not isinstance(lay, dict):
+        return None
+    if isinstance(lay.get("motion"), dict):
+        return lay["motion"]
+    al = lay.get("along")
+    if isinstance(al, dict) and al.get("stop") is None and al.get("route") and al.get("t0") is not None:
+        return {"t0": al["t0"], "until": al["t1"], "route": al["route"]}
+    return None
+
+
+def motion_at(w: "World", lay: Any) -> list[float] | None:
+    """Where a thing with a `motion` segment is now, by the world's clock (layout.motion_pose): nothing ticks and
+    nothing is written while it moves, and a paused clock holds it still. None when it has no motion."""
+    m = lay.get("motion") if isinstance(lay, dict) else None
+    if not isinstance(m, dict):
+        return None
+    try:
+        return geo.motion_pose(m, w.t)[0]
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+
+
+def orient_of(w: "World", eid: str, hops: int = 0) -> list[float] | None:
+    """Which way a thing is turned in its frame, as a quaternion: its motion's, its `orient`, its heading as a yaw; a
+    held thing's hold turned with its holder; else what it rides on. None when nothing says (upright, facing north)."""
+    e = w.get(eid)
+    if e is None or hops > _MAX_DEPTH:
+        return None
+    lay = _layout(w, eid)
+    own = lay.get("orient") or (geo.yaw_quat(lay["heading"]) if lay.get("heading") is not None else None)
+    if isinstance(lay.get("motion"), dict):
+        try:
+            q = geo.motion_pose(lay["motion"], w.t, own)[1]
+        except (KeyError, TypeError, ValueError, IndexError):
+            q = None
+        if q is not None:
+            return q
+    if _held(w, e, lay):
+        up = orient_of(w, e["parent_id"], hops + 1) or geo.IDENTITY
+        return geo.quat_mul(up, lay["hold"].get("orient") or geo.IDENTITY)
+    if own is not None or lay.get("at") or not e["parent_id"] or starts_frame(w, w.get(e["parent_id"])):
+        return own
+    return orient_of(w, e["parent_id"], hops + 1)
+
+
+def _held(w: "World", e: dict[str, Any], lay: dict[str, Any]) -> bool:
+    """A hold pose counts while the thing is still in what it was set on (hold.on): put down or passed on, it lapses."""
+    h = lay.get("hold")
+    return isinstance(h, dict) and bool(e["parent_id"]) and h.get("on") == e["parent_id"]
+
+
+def step_of(w: "World", eid: str, share: float = geo.GRAINS["fine"]) -> float | None:
+    """How finely a thing's spot is worth telling (layout.step_for): a share of its own size; a thing with none takes
+    the step of the nearest thing holding it that has one, then of its frame's bounds. None (exact) when nothing
+    says a size."""
+    cur, hops = w.get(eid), 0
+    while cur is not None and hops < _MAX_DEPTH:
+        ext = geo.extent_of(_layout(w, cur["id"]))
+        if ext:
+            return geo.step_for(ext, share)
+        if cur["id"] != eid and starts_frame(w, cur):
+            break  # a size is never borrowed across a frame's edge
+        cur, hops = (w.get(cur["parent_id"]) if cur["parent_id"] else None), hops + 1
+    b = frame_def(w, frame_of(w, eid)).get("bounds")
+    return geo.step_for(max(b[1][0] - b[0][0], b[1][1] - b[0][1]), share) if b else None
 
 
 def _roam_unit(key: str) -> float:
@@ -231,8 +295,14 @@ def resolve(w: "World", eid: str) -> dict[str, Any]:
     carrier = e["parent_id"] if e else None  # what it rides on: the name an inherited spot is "from"
     while e is not None and hops < _MAX_DEPTH:
         lay = e["state"].get("layout") if isinstance(e["state"].get("layout"), dict) else None
-        # on its way (along), roaming about its spot (roam), else where it stands
-        own = (along_at(w, lay) or roam_at(w, e, lay) or lay.get("at")) if lay else None
+        if lay and _held(w, e, lay) and not isinstance(lay.get("motion"), dict):
+            up = resolve(w, e["parent_id"])  # held: its pose in the holder's frame, turned as the holder is turned
+            if up["at"] is None:
+                return {"at": None, "how": "none", "from": None}
+            off = geo.rotate(orient_of(w, e["parent_id"]) or geo.IDENTITY, lay["hold"].get("at") or [0.0, 0.0, 0.0])
+            return {"at": [up["at"][i] + off[i] for i in range(3)], "how": "inherited", "from": carrier}
+        # moving (motion), on its way (along), roaming about its spot (roam), else where it stands
+        own = (motion_at(w, lay) or along_at(w, lay) or roam_at(w, e, lay) or lay.get("at")) if lay else None
         if own:
             return {"at": list(own), "how": "own" if e["id"] == first else "inherited",
                     "from": None if e["id"] == first else carrier}
@@ -469,6 +539,7 @@ def stepped(w: "World", eid: str, change: dict[str, Any], caused_by: int | None 
     its own record: no `patched` beside it (a herd on a 30-second tick wrote two events a step). Returns the event and
     the frame. No transaction of its own. A body walking a way stops its walk first, where it is."""
     w.halt_on_way(eid, eid, None, "stepped", caused_by)
+    w.settle_motion(eid, "stepped", eid, caused_by)
     was = dict(_layout(w, eid))
     if isinstance(was.get("roam"), dict) and change.get("at") is not None:
         change = {**change, "roam": {**was["roam"], "t0": int(w.t)}}  # it roams on from where it stepped

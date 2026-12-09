@@ -2135,6 +2135,49 @@ class World:
                          payload={"at": at or lay.get("at"), "to": al.get("to"), "why": why, **({"by": by} if by else {}),
                                   **({"verb": verb} if verb else {})})
 
+    MOTION_SETTLE = "motion_settle"  # the timer that settles a motion segment at its `until`
+
+    def settle_motion(self, eid: str, why: str = "until", by: str | None = None,
+                      caused_by: int | None = None) -> dict[str, Any] | None:
+        """A thing moving by a `motion` segment comes to rest where the segment has it now (at its `until`, or sooner
+        when it is released, stepped or moved): its `at` and `orient` become that pose, the motion and its timer go, and
+        those around get one `settled` {at, orient?, why, from: {at, t0}}. Nothing is written while it moves, so this
+        is the one fact a motion leaves. None when it had no motion."""
+        from .layout import check_layout, motion_pose, yaw_quat
+        e = self.get(eid)
+        lay = e["state"].get("layout") if e else None
+        m = lay.get("motion") if isinstance(lay, dict) else None
+        if not isinstance(m, dict):
+            return None
+        base = lay.get("orient") or (yaw_quat(lay["heading"]) if lay.get("heading") is not None else None)
+        at, q = motion_pose(m, self.t, base)
+        new = {k: v for k, v in lay.items() if k != "motion"}
+        new["at"] = [round(c, 6) for c in at]
+        if q is not None and (m.get("orient") or m.get("spin")):
+            new["orient"] = q
+        new = check_layout(new)
+        e["state"]["layout"] = new
+        self._touch(e)
+        self.drop_settle_timers(eid)
+        start = m.get("at") or (m.get("route") or [None])[0]
+        return self.emit("settled", actor=by, target=eid, reach=1, caused_by=caused_by,
+                         payload={"at": new["at"], **({"orient": new["orient"]} if new.get("orient") else {}),
+                                  "why": why, "from": {"at": start, "t0": m.get("t0")}})
+
+    def drop_settle_timers(self, eid: str) -> None:
+        for r in self.store.query("scheduled", "world_id=? AND entity_id=? AND kind=?", (self.id, eid, self.MOTION_SETTLE)):
+            self.store.delete("scheduled", self.id, r["id"])
+
+    def schedule_settle(self, eid: str) -> None:
+        """The one timer a motion segment with an `until` needs: it settles there (settle_motion)."""
+        self.drop_settle_timers(eid)
+        e = self.get(eid)
+        lay = e["state"].get("layout") if e else None
+        m = lay.get("motion") if isinstance(lay, dict) else None
+        if isinstance(m, dict) and m.get("until") is not None:
+            self.schedule(max(0.0, float(m["until"]) - self.t), self.MOTION_SETTLE, eid,
+                          {"t0": m["t0"], "until": m["until"]}, log=False)
+
     def _walk_end(self, eid: str, sid: str) -> None:
         """A walk inside one place (step walk=True) arrives: its `along` goes, its `at` (where it ends) holds, and
         everyone there gets `stepped` {at, frame, arrived: true}. Nothing when that walk was stopped or replaced."""
@@ -2166,6 +2209,8 @@ class World:
         al = lay.get("along") if isinstance(lay, dict) else None
         if isinstance(al, dict) and al.get("to") and al["to"] != parent:
             self.halt_on_way(id, actor, None, "moved", caused_by)  # put somewhere its walk does not lead: it stops
+        if isinstance(lay, dict) and isinstance(lay.get("motion"), dict) and parent != self.need(id)["parent_id"]:
+            self.settle_motion(id, "moved", actor, caused_by)  # a motion is in its place's frame: it ends here
         e = self.need(id)
         self.need(parent)
         spot_at = None
@@ -3513,6 +3558,12 @@ class World:
             return
         if kind == "step_walked":  # a step(walk=True) comes to its end (positions.WALK_END)
             self._walk_end(eid, item["id"])
+            return
+        if kind == self.MOTION_SETTLE:  # a motion segment reaches its until: it comes to rest there
+            e = self.get(eid)
+            m = ((e["state"].get("layout") or {}).get("motion") if e else None) or {}
+            if isinstance(m, dict) and m.get("t0") == p.get("t0") and m.get("until") == p.get("until"):
+                self.settle_motion(eid, "until")
             return
         # Any other scheduled kind is just an event that fires later (listeners may react).
         self.emit(kind, actor=p.get("actor"), target=eid, reach=int(p.get("reach", 1)), payload=p)
