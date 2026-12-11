@@ -181,6 +181,28 @@ def origin_of(headers: dict[bytes, bytes], scheme: str = "http") -> str | None:
     return f"{proto if proto in ('http', 'https') else scheme}://{host}"
 
 
+def body_first(receive: Any, send: Any) -> tuple[Any, Any]:
+    """An ASGI receive and send whose reply waits for the whole request body. An app may answer before it reads the
+    body (a refusal, a call that needs no arguments); a client that sends its body after its headers (urllib does)
+    would then have it land on a closed connection, and the reset loses the reply it was already sent."""
+    done = False
+
+    async def rcv() -> Any:
+        nonlocal done
+        msg = await receive()
+        if msg.get("type") != "http.request" or not msg.get("more_body"):
+            done = True
+        return msg
+
+    async def snd(msg: Any) -> None:
+        if msg.get("type") == "http.response.start":
+            while not done:
+                await rcv()
+        await send(msg)
+
+    return rcv, snd
+
+
 # A platform's own variable for the public host name it gave the service, one per platform in docs/platforms/.
 PLATFORM_DOMAINS = ("RAILWAY_PUBLIC_DOMAIN",)
 

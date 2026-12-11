@@ -3,6 +3,7 @@ views refresh on what happens, not only on the world hour; minds() counts a play
 `world` as well as world_id; the HTTP door answers principals for its own grant; two waits on one principal say they
 share a cursor."""
 
+import socket
 import threading
 import time
 
@@ -114,5 +115,16 @@ def test_the_http_door_answers_principals_for_its_own_grant_only():
         assert status == 200 and len(body) == 1 and body[0]["main"] and body[0]["principal"] != gm.pid
         status, body = _post(base + "/op/join", {"world": "two-rooms"}, token=inv["token"])
         assert status == 200 and body.get("ok") is not False
+        for call in (b"/op/principals", b"/op/no_such_op"):  # replies that need no body still wait for it
+            with socket.create_connection(("127.0.0.1", port), timeout=20) as c:
+                c.sendall(b"POST " + call + b" HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                          b"Authorization: Bearer " + inv["token"].encode() + b"\r\n"
+                          b"Content-Length: 2\r\nConnection: close\r\n\r\n")
+                time.sleep(0.15)  # the body comes after the headers, as urllib sends it
+                c.sendall(b"{}")
+                got = b""
+                while chunk := c.recv(65536):
+                    got += chunk
+            assert got.split(b" ")[1] in (b"200", b"404"), got[:80]
     finally:
         server.should_exit = True

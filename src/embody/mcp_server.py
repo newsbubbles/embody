@@ -26,7 +26,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs
 
 from . import oauth
-from .grants import is_preview_bot, AUTHOR_ROLE, MIND, NARRATOR, OWNER, PLAYER, active, allowed, default_url, origin_of, \
+from .grants import body_first, is_preview_bot, AUTHOR_ROLE, MIND, NARRATOR, OWNER, PLAYER, active, allowed, default_url, origin_of, \
     request_origin, token_hash
 from .ops import AUTHOR, OBSERVER, Engine, Rejected, Session
 
@@ -1262,6 +1262,7 @@ class Bearer:
             await self.app(scope, receive, send)
             return
         path = scope.get("path") or ""
+        receive, send = body_first(receive, send)
         origin = request_origin.set(origin_of(dict(scope.get("headers") or []), scope.get("scheme") or "http"))
         try:
             await self._route(scope, receive, send, path)

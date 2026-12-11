@@ -107,6 +107,35 @@ def _get(url: str, host: str, token: str | None = None, body: dict | None = None
         return e.code, dict(e.headers), e.read()
 
 
+def test_a_down_world_answers_503_even_when_the_body_comes_after_the_headers():
+    """urllib sends a POST's headers and body apart; a reply made before the body is read, then the close, would
+    meet the late body with a reset and the client would never see its 503."""
+    uvicorn = pytest.importorskip("uvicorn")
+    from types import SimpleNamespace
+    down = SimpleNamespace(state="down", message="stopped", status=lambda maint: b"{}")
+    hub = SimpleNamespace(route=lambda *a: "ferry", worlds={"ferry": down}, remotes={}, maintenance=lambda wid: None)
+    port = _port()
+    server = uvicorn.Server(uvicorn.Config(Router(hub), host="127.0.0.1", port=port, log_level="critical"))
+    threading.Thread(target=server.run, daemon=True).start()
+    try:
+        for _ in range(200):
+            if server.started:
+                break
+            time.sleep(0.05)
+        for _ in range(3):
+            with socket.create_connection(("127.0.0.1", port), timeout=20) as c:
+                c.sendall(b"POST /op/worlds HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                          b"Content-Length: 2\r\nConnection: close\r\n\r\n")
+                time.sleep(0.15)
+                c.sendall(b"{}")
+                got = b""
+                while chunk := c.recv(65536):
+                    got += chunk
+            assert got.startswith(b"HTTP/1.1 503") and b"offline" in got
+    finally:
+        server.should_exit = True
+
+
 def test_the_hub_serves_each_world_from_its_own_process_and_a_down_world_does_not_down_the_others(tmp_path, monkeypatch):
     uvicorn = pytest.importorskip("uvicorn")
     _, rooms = built(tmp_path, "two-rooms")

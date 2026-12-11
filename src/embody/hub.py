@@ -41,7 +41,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .grants import token_hash
+from .grants import body_first, token_hash
 from .oauth import form_fields, invite_code
 
 _HOP = {b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization", b"te", b"trailers",
@@ -384,6 +384,7 @@ class Router:
                     return
         if scope["type"] != "http":
             return
+        receive, send = body_first(receive, send)
         path, method = scope.get("path") or "", scope.get("method") or "GET"
         headers = dict(scope.get("headers") or [])
         hub = self.hub
@@ -394,12 +395,7 @@ class Router:
             return
         body = None
         if method == "POST" and path in ("/oauth/authorize", "/oauth/token"):  # these name their world in the body
-            body = b""
-            while True:
-                msg = await receive()
-                body += msg.get("body", b"")
-                if not msg.get("more_body"):
-                    break
+            body = await _read_body(receive)
         wid = hub.route(path, headers, scope.get("query_string") or b"", body or b"")
         if wid in hub.remotes:  # its own server answers everything, /status and its offline page included
             await self._proxy(scope, receive, send, wid, headers, hub.remotes[wid], body)
@@ -426,12 +422,7 @@ class Router:
     async def _proxy(self, scope: dict[str, Any], receive: Any, send: Any, wid: str, headers: dict[bytes, bytes],
                      base: str, body: bytes | None = None) -> None:
         if body is None:
-            body = b""
-            while True:
-                msg = await receive()
-                body += msg.get("body", b"")
-                if not msg.get("more_body"):
-                    break
+            body = await _read_body(receive)
         out = [(k, v) for k, v in scope.get("headers") or [] if k.lower() not in _HOP]
         host = headers.get(b"host", b"")
         if b"x-forwarded-host" not in headers and host:
@@ -478,6 +469,16 @@ class Router:
                   f"({type(e).__name__})", flush=True)
         finally:
             await resp.aclose()
+
+
+async def _read_body(receive: Any) -> bytes:
+    """The whole request body."""
+    body = b""
+    while True:
+        msg = await receive()
+        body += msg.get("body", b"")
+        if not msg.get("more_body"):
+            return body
 
 
 async def _disconnected(receive: Any) -> None:
