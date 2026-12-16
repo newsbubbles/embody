@@ -2566,8 +2566,15 @@ class World:
             logs.extend(ctx.logs)
             return True
         except ScriptError as e:
-            raise Rejected(f"listener {lst['script']!r} on {node} failed: {e.reason}",
-                           hint=e.hint or "fix the listener script", code="script_error") from None
+            # the world's own rule failed, not the act that woke it: say so, as a check's refusal does
+            if e.code == "out_of_fuel":
+                raise Rejected(f"the world's listener {lst['script']!r} on {node} ran out of fuel: its script does too "
+                               "much for one event, not your act", hint="report_flaw so the owner raises the listener's "
+                               f"fuel (up to {LISTENER_FUEL_MAX}) or splits its work across ticks; retrying will not "
+                               "help", code="script_error") from None
+            raise Rejected(f"the world's listener {lst['script']!r} on {node} failed: {e.reason}, not your act",
+                           hint="report_flaw so the owner fixes the listener script"
+                           + (f"; for the owner: {e.hint}" if e.hint else ""), code="script_error") from None
         logs.extend(ctx.logs)
         return False
 

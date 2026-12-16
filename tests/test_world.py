@@ -207,8 +207,10 @@ def test_a_rule_that_walks_the_world_asks_for_its_fuel():
     w.define_script("counter", "def on(ctx, event):\n    n = 0\n    for i in range(30000):\n        n = n + 1\n"
                                "    ctx.patch(ctx.root(), {'counted': n})\n")
     w.set_rule(root, "counter", ["tally"])
-    with pytest.raises(Rejected, match="ran out of fuel"):
+    with pytest.raises(Rejected, match="ran out of fuel") as r:
         w.emit("tally", target=root)
+    # 2026-12-16, a mind's watch was refused and told to simplify a script only the owner can touch
+    assert "not your act" in r.value.reason and "report_flaw" in r.value.hint and "fuel" in r.value.hint
     w.set_rule(root, "counter", ["tally"], fuel=200_000)
     assert w.get(root)["state"]["rules"][-1]["fuel"] == 200_000
     w.emit("tally", target=root)
